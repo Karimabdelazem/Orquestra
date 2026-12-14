@@ -1,0 +1,62 @@
+/* Orquestra motion system — purposeful, brief, responsive. */
+:root{--orq-spring:cubic-bezier(.22,1,.36,1);--orq-feedback:180ms;--orq-scene:430ms}
+/* An indeterminate score, not fake progress. The panel only appears in real loading boundaries. */
+.orq-loading{min-height:0;display:grid;gap:20px;padding:clamp(12px,3vw,30px)}
+.orq-loading.public-loading{min-height:72vh;place-content:center;grid-template-columns:minmax(0,760px)}
+.conductor-stage{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-rows:auto 1fr auto;min-height:300px;padding:clamp(20px,4vw,38px);background:#0B0A12;color:#F6E9DD;border-radius:12px;border:1px solid #5A1F4F}
+.public-loading .conductor-stage{min-height:clamp(340px,57vh,530px)}
+.conductor-caption{display:flex;justify-content:space-between;gap:12px;direction:ltr;letter-spacing:.2em;font-size:10px;color:#D9B9C9;font-weight:700}
+.conductor-center{display:grid;place-items:center;align-content:center;gap:12px;padding:18px 0}
+.conductor-mark{display:block;width:min(100%,260px);height:auto;direction:ltr}
+.conductor-voice{transform-box:fill-box;transform-origin:center;animation:orq-voice 1.2s var(--orq-spring) infinite;animation-delay:calc(.22s + var(--beat,0s))}
+.voice-two{--beat:.075s}.voice-three{--beat:.15s}.voice-four{--beat:.225s}
+.conductor-cue{animation:orq-cue 1.2s ease-in-out .22s infinite;transform-origin:center}
+.conductor-wordmark .logo{color:#F6E9DD;font-size:clamp(24px,4vw,35px)}
+.conductor-slogan{color:#E8CFC2;font-size:12px;text-align:center;letter-spacing:.025em}
+.conductor-footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.conductor-footer p{font-size:12px;color:#F6E9DD;font-weight:600;margin:0}
+.conductor-wait-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#E07A3F}
+.conductor-track{flex:1;min-width:60px;height:2px;background:#F6E9DD25;overflow:hidden;direction:ltr}
+.conductor-track i{display:block;width:35%;height:100%;background:#E07A3F;animation:orq-travel 1.2s var(--orq-spring) .22s infinite;transform:translateX(-100%)}
+.orq-loading[data-paused=true] :is(.conductor-voice,.conductor-cue,.conductor-track i,.skeleton-layout){animation-play-state:paused}
+@keyframes orq-voice{0%,100%{transform:translateY(0) scale(1);opacity:.78}40%{transform:translateY(-10px) scale(1.04);opacity:1}70%{transform:translateY(0) scale(1);opacity:1}}
+@keyframes orq-cue{0%,100%{transform:translateY(-16px);opacity:.35}50%{transform:translateY(16px);opacity:.9}}
+@keyframes orq-travel{0%{transform:translateX(-100%)}100%{transform:translateX(390%)}}
+/* Hero: input-driven depth, with finite entrance choreography. */
+.hero-motion-shell{min-width:0;perspective:1100px}
+.hero-motion-shell .hero-art{animation:none}
+.hero-copy>*{animation:orq-entrance .62s var(--orq-spring) both}
+.hero-copy>h1{animation-delay:.055s}.hero-copy>p{animation-delay:.115s}.hero-copy>.actions{animation-delay:.17s}.hero-copy>.hero-note{animation-delay:.23s}
+.hero-motion-shell .photo-frame{animation:orq-photo-open .76s var(--orq-spring) both}
+.hero-motion-shell .hero-float{animation:orq-entrance .6s var(--orq-spring) .22s both}
+.hero-lines path:nth-child(2){animation-delay:.18s}.hero-lines path:nth-child(3){animation-delay:.26s}
+@keyframes orq-entrance{from{opacity:.6;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes orq-photo-open{from{opacity:.5;transform:translateY(14px) scale(.975)}to{opacity:1;transform:translateY(0) scale(1)}}
+/* Dashboard: small stagger on initial route entry, never animate whole tables/rows indefinitely. */
+.route-content{animation:none}
+.route-content>:is(.page-heading,.stats-grid,.dashboard-grid,.panel,.ticket-layout,.project-grid,.stack){animation:orq-entrance var(--orq-scene) var(--orq-spring) both}
+.route-content>:nth-child(2){animation-delay:45ms}.route-content>:nth-child(3){animation-delay:90ms}.route-content>:nth-child(4){animation-delay:135ms}
+.route-content .stats-grid>.stat-card{animation:orq-entrance .38s var(--orq-spring) both}
+.route-content .stats-grid>.stat-card:nth-child(2){animation-delay:40ms}.route-content .stats-grid>.stat-card:nth-child(3){animation-delay:80ms}.route-content .stats-grid>.stat-card:nth-child(4){animation-delay:120ms}
+.btn,.icon-btn,.chip,.preview-tabs button,.side-link{transition:transform var(--orq-feedback) var(--orq-spring),background-color var(--orq-feedback),color var(--orq-feedback),border-color var(--orq-feedback),box-shadow var(--orq-feedback)}
+:is(.btn,.icon-btn,.chip,.preview-tabs button):active:not(:disabled){transform:scale(.97)}
+.side-link.active{animation:orq-nav-in .22s var(--orq-spring) both}
+@keyframes orq-nav-in{from{opacity:.65}to{opacity:1}}
+.scan-result,.toast{animation:orq-entrance .27s var(--orq-spring) both}
+@media(hover:hover) and (pointer:fine){
+ .btn.primary:hover:not(:disabled){box-shadow:0 5px 16px #5A1F4F26;transform:translateY(-2px)}
+ .quick-link:hover,.stat-card:hover,.event-row:hover,.floor-hall:hover{transform:translateY(-2px)}
+ .feature-top svg,.project-art svg{transition:transform .3s var(--orq-spring)}
+ .feature-card:hover .feature-top svg,.project-card:hover .project-art svg{transform:translateY(-3px) scale(1.08)}
+ .steps>div>svg{transition:transform .24s var(--orq-spring)}
+ .steps>div:hover>svg{transform:translateX(5px)}
+ html[dir=rtl] .steps>div:hover>svg{transform:translateX(-5px)}
+ .preview-tabs button:not(.selected):hover{background:#F6E9DD;color:var(--plum)}
+}
+@media(max-width:580px){.conductor-stage{min-height:255px}.conductor-mark{width:min(100%,200px)}.conductor-caption{font-size:9px}.conductor-slogan{font-size:11px}.hero-motion-shell{perspective:none}}
+@media(prefers-reduced-motion:reduce){
+ .orq-loading :is(.conductor-voice,.conductor-cue,.conductor-track i,.skeleton-layout),.hero-copy>*,.hero-motion-shell .photo-frame,.hero-motion-shell .hero-float,.hero-lines path,.route-content>*,.route-content .stat-card,.side-link.active,.scan-result,.toast{animation:none!important;opacity:1;transform:none}
+ .conductor-track i{width:35%;transform:translateX(0)}
+ .hero-motion-shell .hero-art,.hero-motion-shell .hero-image{transform:none!important;transition:none!important}
+ .btn,.icon-btn,.chip,.preview-tabs button,.side-link,.quick-link,.stat-card,.floor-hall,.event-row,.feature-top svg,.project-art svg,.steps>div>svg{transition:none!important;transform:none!important}
+}
