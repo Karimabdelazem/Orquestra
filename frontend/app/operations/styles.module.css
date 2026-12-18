@@ -173,33 +173,66 @@
 }
 .floor {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 14px;
   background: var(--canvas);
   padding: 16px;
   border-radius: 12px;
+  align-items: start;
 }
-.floor button {
+.hallCard {
   border: 1px solid var(--line);
-  padding: 18px;
   background: var(--surface);
   color: var(--ink);
   border-radius: 10px;
   display: grid;
-  gap: 12px;
-  text-align: start;
   overflow-wrap: anywhere;
 }
-.floor button[aria-pressed="true"] {
+.hallCardActive {
   border-color: var(--teal);
   box-shadow: 0 0 0 1px var(--teal);
 }
-.floor button span:first-child {
+.hallSelect {
+  border: 0;
+  width: 100%;
+  padding: 18px 18px 12px;
+  background: transparent;
+  color: inherit;
+  border-radius: 10px 10px 0 0;
+  display: grid;
+  gap: 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.hallSelect span:first-child {
   font-weight: 800;
 }
-.floor button span:last-child {
+.hallSelect span:last-child {
   font-size: 13px;
   color: var(--muted);
+}
+.hallActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.hallAction {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 6px 10px;
+  min-height: 36px;
+  gap: 5px;
+  font-size: 12px;
+}
+.hallPanel {
+  margin: 0 12px 12px;
+  padding: 12px;
+}
+.hallPanelTitle {
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .floor strong {
   font-size: 28px;
@@ -477,13 +510,6 @@
   }
 }
 
-.hallManage {
-  display: grid;
-  gap: 12px;
-}
-.hallManage .row {
-  padding-top: 0;
-}
 .hallForm,
 .deleteConfirm {
   background: var(--canvas);
