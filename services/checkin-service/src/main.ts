@@ -1,12 +1,12 @@
 import { startService } from "../../../packages/transport/src/app";
 import { ConnectBus, outbox } from "../../../packages/transport/src/events";
 import { Db } from "./db";
-import { Api, HallUsageApi, Scanner } from "./feature";
+import { Api, HallUsageApi, HoldApi, Scanner } from "./feature";
 export const start = (bus?: ConnectBus) =>
   startService(
     "checkins",
     Db,
-    [Api, HallUsageApi],
+    [Api, HallUsageApi, HoldApi],
     [Scanner],
     {
       flush: (db, bus) =>

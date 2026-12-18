@@ -15,6 +15,8 @@ import { ApiProperty, ApiExcludeController } from "@nestjs/swagger";
 import { Actor, Message } from "../../../packages/shared-contracts/src";
 import {
   User,
+  Bearer,
+  call,
   allow,
   scope,
   check,
@@ -69,25 +71,43 @@ export class Reservations {
       return { id, pass };
     });
   }
-  async cancel(a: Actor, id: string) {
+  async cancel(a: Actor, token: string, id: string) {
     allow(a, "Visitor", "Organizer", "Admin");
+    const s = scope(a);
+    const where = {
+      ...s,
+      id,
+      cancelled: false,
+      ...(a.role === "Visitor" ? { visitorId: a.sub } : {}),
+    };
+    const p = await this.db.reservation.findFirst({ where });
+    if (!p) throw new ForbiddenException("PASS_UNAVAILABLE");
+    let staleLease: string | null = null;
+    if (p.entryLease) {
+      // Check-in is the authority on whether a lease still has an active visit. If a crash
+      // left entryLease set without an inside visit, allow cancellation instead of blocking
+      // the visitor with CHECK_OUT_FIRST forever (ops-contracts reconciliation rule).
+      const hold = await call<{ inside: boolean; leaseId: string | null }>(
+        "checkins",
+        "/internal/holds/" + id,
+        token,
+      );
+      // Check-in is the authority: any active inside visit blocks cancellation, regardless
+      // of which lease id it currently holds.
+      check(!hold.inside, "CHECK_OUT_FIRST");
+      staleLease = p.entryLease;
+    }
     return this.db.$transaction(async (tx) => {
-      const where = {
-        ...scope(a),
-        id,
-        cancelled: false,
-        ...(a.role === "Visitor" ? { visitorId: a.sub } : {}),
-      };
-      const p = await tx.reservation.findFirst({ where });
-      if (!p) throw new ForbiddenException("PASS_UNAVAILABLE");
       const result = await tx.reservation.updateMany({
-        where: { ...where, entryLease: null },
-        data: { cancelled: true },
+        where: { ...where, entryLease: staleLease },
+        data: staleLease
+          ? { cancelled: true, entryLease: null }
+          : { cancelled: true },
       });
       check(result.count, "CHECK_OUT_FIRST");
       await tx.outbox.create({
         data: message("registration.cancelled", {
-          ...scope(a),
+          ...s,
           visitorId: p.visitorId,
           registrationId: id,
         }),
@@ -101,14 +121,15 @@ export class Reservations {
       Number.isSafeInteger(page) && page >= 1 && page < 100000,
       "INVALID_PAGE",
     );
-    const where = { ...scope(a), cancelled: false };
+    const where = {
+      ...scope(a),
+      cancelled: false,
+      ...(a.role === "Visitor" ? { visitorId: a.sub } : {}),
+    };
     const [count, rows] = await this.db.$transaction([
       this.db.reservation.count({ where }),
       this.db.reservation.findMany({
-        where: {
-          ...where,
-          ...(a.role === "Visitor" ? { visitorId: a.sub } : {}),
-        },
+        where,
         orderBy: { createdAt: "asc" },
         take: 30,
         skip: (page - 1) * 30,
@@ -155,9 +176,10 @@ export class Api {
   }
   @Delete(":id") cancel(
     @User() a: Actor,
+    @Bearer() token: string,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
-    return this.service.cancel(a, id);
+    return this.service.cancel(a, token, id);
   }
 }
 @ApiExcludeController()

@@ -1,4 +1,11 @@
-import { Controller, Get, Post, Body, Injectable } from "@nestjs/common";
+import {
+  ConflictException,
+  Controller,
+  Get,
+  Post,
+  Body,
+  Injectable,
+} from "@nestjs/common";
 import { IsBoolean } from "class-validator";
 import { ApiProperty } from "@nestjs/swagger";
 import { Actor, Message } from "../../../packages/shared-contracts/src";
@@ -78,17 +85,25 @@ export class Awards {
     const standings = rank(
       await call<Mark[]>("judging", "/internal/close", token, {}),
     );
-    return this.db.$transaction(async (tx) => {
-      const publication = await tx.publication.create({
-        data: { ...s, approvedBy: a.sub, standings },
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const publication = await tx.publication.create({
+          data: { ...s, approvedBy: a.sub, standings },
+        });
+        await tx.outbox.create({ data: message("awards.published", s) });
+        return {
+          published: true,
+          items: standings,
+          publishedAt: publication.publishedAt,
+        };
       });
-      await tx.outbox.create({ data: message("awards.published", s) });
-      return {
-        published: true,
-        items: standings,
-        publishedAt: publication.publishedAt,
-      };
-    });
+    } catch (e) {
+      // Two organizers can publish at once: the primary key lets one win, and the loser
+      // must get the same ALREADY_PUBLISHED contract as a sequential retry.
+      if ((e as { code?: string })?.code === "P2002")
+        throw new ConflictException("ALREADY_PUBLISHED");
+      throw e;
+    }
   }
 }
 @Controller("awards")
