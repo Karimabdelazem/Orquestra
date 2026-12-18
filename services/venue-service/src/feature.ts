@@ -8,9 +8,12 @@ import {
   Param,
   Delete,
   ParseUUIDPipe,
+  NotFoundException,
 } from "@nestjs/common";
 import {
   IsUUID,
+  IsBoolean,
+  ValidateIf,
   IsString,
   IsInt,
   Min,
@@ -43,6 +46,23 @@ class BoothDto {
   @ApiProperty() @IsUUID() hallId!: string;
   @ApiProperty() @Matches(/^[a-zA-Z0-9-]{1,16}$/) label!: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() projectId?: string;
+  @ApiPropertyOptional({
+    description: "Create a new booth only; reject an existing reference.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  createOnly?: boolean;
+}
+class UpdateBoothDto {
+  @ApiPropertyOptional()
+  @ValidateIf((_dto, value) => value !== undefined)
+  @Matches(/^[a-zA-Z0-9-]{1,16}$/)
+  label?: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string | null;
 }
 @Injectable()
 export class Venues {
@@ -146,16 +166,15 @@ export class Venues {
   async booth(a: Actor, dto: BoothDto) {
     organizer(a);
     await this.hall(a, dto.hallId);
-    if (dto.projectId)
-      valid(
-        a.projects.some((p) => p.id === dto.projectId),
-        "UNKNOWN_PROJECT",
-      );
+    this.validateProject(a, dto.projectId);
     const label = dto.label.toUpperCase(),
       s = scope(a);
+    const data = { ...s, hallId: dto.hallId, label, projectId: dto.projectId };
+    if (dto.createOnly) return this.db.booth.create({ data });
+    // Preserve the original create-or-assign contract for existing clients.
     return this.db.$transaction(async (tx) => {
       const existing = await tx.booth.findFirst({ where: { ...s, label } });
-      if (!existing) return tx.booth.create({ data: { ...s, ...dto, label } });
+      if (!existing) return tx.booth.create({ data });
       check(
         dto.projectId && existing.hallId === dto.hallId && !existing.projectId,
         "BOOTH_OCCUPIED",
@@ -165,6 +184,49 @@ export class Venues {
         data: { projectId: dto.projectId },
       });
     });
+  }
+  private validateProject(a: Actor, projectId?: string | null) {
+    if (projectId)
+      valid(
+        a.projects.some((p) => p.id === projectId),
+        "UNKNOWN_PROJECT",
+      );
+  }
+  async getBooth(a: Actor, id: string) {
+    const booth = await this.db.booth.findFirst({
+      where: { ...scope(a), id },
+      select: { id: true, hallId: true, label: true, projectId: true },
+    });
+    if (!booth) throw new NotFoundException("UNKNOWN_BOOTH");
+    return booth;
+  }
+  async updateBooth(a: Actor, id: string, dto: UpdateBoothDto) {
+    organizer(a);
+    valid(
+      dto.label !== undefined || dto.projectId !== undefined,
+      "INVALID_INPUT",
+    );
+    this.validateProject(a, dto.projectId);
+    await this.getBooth(a, id);
+    return this.db.booth.update({
+      where: { ...scope(a), id },
+      data: {
+        ...(dto.label === undefined ? {} : { label: dto.label.toUpperCase() }),
+        ...(dto.projectId === undefined ? {} : { projectId: dto.projectId }),
+      },
+      select: { id: true, hallId: true, label: true, projectId: true },
+    });
+  }
+  async deleteBooth(a: Actor, id: string) {
+    organizer(a);
+    const result = await this.db.booth.deleteMany({
+      where: { ...scope(a), id, projectId: null },
+    });
+    if (!result.count) {
+      await this.getBooth(a, id);
+      check(false, "BOOTH_ASSIGNED");
+    }
+    return { id };
   }
   unassign(a: Actor, id: string) {
     organizer(a);
@@ -203,6 +265,25 @@ export class Api {
   }
   @Post("booths") booth(@User() a: Actor, @Body() d: BoothDto) {
     return this.service.booth(a, d);
+  }
+  @Get("booths/:id") getBooth(
+    @User() a: Actor,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.service.getBooth(a, id);
+  }
+  @Patch("booths/:id") updateBooth(
+    @User() a: Actor,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: UpdateBoothDto,
+  ) {
+    return this.service.updateBooth(a, id, dto);
+  }
+  @Delete("booths/:id") deleteBooth(
+    @User() a: Actor,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.service.deleteBooth(a, id);
   }
   @Delete("booths/:id/assignment") remove(
     @User() a: Actor,

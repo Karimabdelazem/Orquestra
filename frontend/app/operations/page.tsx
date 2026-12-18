@@ -87,6 +87,15 @@ const words: Record<string, [string, string]> = {
     "This record already exists.",
     "البيانات دي اتسجلت قبل كده.",
   ],
+  BOOTH_ASSIGNED: [
+    "Release this booth before deleting.",
+    "أخلِ الجناح من المشروع الأول قبل الحذف.",
+  ],
+  UNKNOWN_BOOTH: ["This booth no longer exists.", "الجناح ده مش موجود."],
+  UNKNOWN_PROJECT: [
+    "Choose a project from this event.",
+    "اختار مشروع تابع للفعالية دي.",
+  ],
   BOOTH_OCCUPIED: ["Choose a free booth.", "اختار جناح فاضي."],
   ALREADY_IN_HALL: ["You are already in this hall.", "إنت بالفعل جوه القاعة."],
   EVALUATIONS_PENDING: [
