@@ -6,11 +6,12 @@
 // from /api/operations-session; when the operations demo is not running the screen explains how
 // to start it. No hall/booth rules live here: venue-service remains the authority.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, RefreshCw, X } from "lucide-react";
+import Script from "next/script";
+import { AlertCircle, CheckCircle2, RefreshCw, Wifi, WifiOff, X } from "lucide-react";
 import { PageTitle } from "@/components/ui";
 import type { Role as WorkspaceRole } from "@/lib/model";
 import { useDemo } from "@/lib/store";
-import { api, type Demo, type Role as OpsRole, type Snapshot } from "@/app/operations/api";
+import { api, base, type Demo, type Role as OpsRole, type Snapshot } from "@/app/operations/api";
 import { PendingContext, Rhythm, type PendingOperation } from "@/app/operations/pending";
 import { Venues } from "@/app/operations/venues";
 import { useCopy } from "@/app/operations/view";
@@ -49,6 +50,12 @@ const MESSAGES: Record<string, [string, string]> = {
 
 const errorCode = (e: unknown) => (e instanceof Error && e.message ? e.message : "SERVICE_UNAVAILABLE");
 
+type Socket = {
+  on: (key: string, fn: () => void) => void;
+  disconnect: () => void;
+};
+type SocketClient = (url: string, options: { auth: { token: string } }) => Socket;
+
 export function VenuesLive() {
   const { role: workspaceRole } = useDemo();
   const { t, tr } = useCopy();
@@ -59,7 +66,12 @@ export function VenuesLive() {
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const [pending, setPending] = useState<PendingOperation | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [socketLoaded, setSocketLoaded] = useState(false);
+  const [live, setLive] = useState(false);
   const writeLock = useRef(false);
+  const deferred = useRef(false);
+  const loaded = useRef(false);
   const rev = useRef(0);
 
   const text = (key: string) => {
@@ -87,37 +99,60 @@ export function VenuesLive() {
 
   const token = session?.sessions.find((x) => x.role === opsRole)?.token;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (quiet = false) => {
     if (!token) return false;
     const n = ++rev.current;
+    if (!quiet) setRefreshing(true);
     try {
       const [zones, halls] = await Promise.all([api<Snapshot["zones"]>(token, "crowd"), api<Snapshot["halls"]>(token, "venues")]);
       if (n !== rev.current) return false;
+      loaded.current = true;
       setData({ zones, halls, notices: [] });
       setError("");
       return true;
     } catch (e) {
-      if (n === rev.current) setError(errorCode(e));
+      if (n === rev.current) {
+        const code = errorCode(e);
+        // A background socket refresh must not flip an already-loaded screen into an error state.
+        if (!quiet || !loaded.current) setError(code);
+        // A manual Refresh on a loaded screen reports failure through the feedback dock instead.
+        if (!quiet && loaded.current) setResult(code);
+      }
       return false;
+    } finally {
+      // Also clear the spinner when a quiet socket refresh supersedes an in-flight manual/initial one.
+      if (n === rev.current) setRefreshing(false);
     }
   }, [token]);
 
   useEffect(() => {
     rev.current++;
+    loaded.current = false;
+    deferred.current = false;
     setData(undefined);
     setResult("");
-    if (token) void refresh();
+    setRefreshing(false);
+    setLive(false);
+    if (token) {
+      setError("");
+      void refresh();
+    }
+    return () => {
+      rev.current++;
+    };
   }, [token, refresh]);
 
   async function write(path: string, body?: unknown, method = "POST") {
     if (!token || writeLock.current) return false;
     writeLock.current = true;
     rev.current++;
+    setRefreshing(false);
     setPending({ path, method, phase: "sending" });
     setResult("");
     try {
       await api(token, path, method, body);
       setPending({ path, method, phase: "syncing" });
+      deferred.current = false;
       const updated = await refresh();
       setResult(updated ? "ok" : "saved_stale");
       return true;
@@ -127,8 +162,41 @@ export function VenuesLive() {
     } finally {
       writeLock.current = false;
       setPending(null);
+      if (deferred.current) {
+        deferred.current = false;
+        void refresh(true);
+      }
     }
   }
+
+  // REAL-TIME: the gateway emits "changed" to the signed-in event room after any successful
+  // write (scans, queues, hall/booth edits). Refreshing here keeps the workspace Venue screen
+  // live without polling; without the socket it degrades to manual refresh.
+  useEffect(() => {
+    if (!socketLoaded || !token) return;
+    const io = (window as Window & { io?: SocketClient }).io;
+    if (!io) return;
+    const connection = io(base, { auth: { token } });
+    let timer: ReturnType<typeof setTimeout>;
+    connection.on("connect", () => {
+      setLive(true);
+      if (writeLock.current) deferred.current = true;
+      else void refresh(true);
+    });
+    connection.on("disconnect", () => setLive(false));
+    connection.on("changed", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (writeLock.current) deferred.current = true;
+        else void refresh(true);
+      }, 120);
+    });
+    return () => {
+      clearTimeout(timer);
+      connection.disconnect();
+      setLive(false);
+    };
+  }, [token, refresh, socketLoaded]);
 
   useEffect(() => {
     if (result !== "ok") return;
@@ -152,6 +220,7 @@ export function VenuesLive() {
 
   return (
     <>
+      {session && <Script src={base + "/socket.io/socket.io.js"} onReady={() => setSocketLoaded(true)} />}
       <PageTitle
         eyebrow={t("03 / VENUE OPERATIONS")}
         title={t("Venue map")}
@@ -172,9 +241,31 @@ export function VenuesLive() {
         </div>
       )}
       {data && session && (
-        <PendingContext.Provider value={pending}>
-          <Venues data={data} demo={session} role={opsRole} write={write} clearFeedback={() => setResult("")} />
-        </PendingContext.Provider>
+        <>
+          <div className={s.venueSync}>
+            <span className={s.live} role="status" aria-live="polite">
+              {live ? <Wifi size={17} aria-hidden="true" /> : <WifiOff size={17} aria-hidden="true" />}
+              {live ? tr("Live", "مباشر") : tr("Manual", "يدوي")}
+            </span>
+            <button
+              type="button"
+              className={"btn outline " + s.refreshButton}
+              aria-label={tr("Refresh venue data", "تحديث بيانات القاعات")}
+              disabled={!!pending || refreshing}
+              aria-busy={refreshing && !pending}
+              onClick={() => {
+                setResult("");
+                void refresh();
+              }}
+            >
+              {refreshing && !pending ? <Rhythm /> : <RefreshCw size={16} aria-hidden="true" />}
+              {tr("Refresh", "تحديث")}
+            </button>
+          </div>
+          <PendingContext.Provider value={pending}>
+            <Venues data={data} demo={session} role={opsRole} write={write} clearFeedback={() => setResult("")} />
+          </PendingContext.Provider>
+        </>
       )}
       {data && session && (pending || result) && (
         <div className={s.feedbackDock} role="status" aria-live="polite" aria-atomic="true">
