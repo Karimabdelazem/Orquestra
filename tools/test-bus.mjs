@@ -1,0 +1,21 @@
+import { subscriptions } from "../dist/packages/shared-contracts/src/index.js";
+import { parse } from "../dist/packages/transport/src/events.js";
+const handlers = new Map();
+export const localBus = async (route, consume) => {
+  if (consume) handlers.set(route, consume);
+  return {
+    close: async () => {
+      handlers.delete(route);
+    },
+    publish: async (m) => {
+      for (const [name, topics] of Object.entries(subscriptions)) {
+        if (!topics.includes(m.type)) continue;
+        const handle = handlers.get(name);
+        if (!handle) throw Error("Consumer unavailable");
+        const event = parse(JSON.stringify(m), name);
+        await handle(event);
+        if (process.env.DUPLICATE_TEST === "1") await handle(event);
+      }
+    },
+  };
+};

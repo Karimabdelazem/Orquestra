@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/venue"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("VENUE_URL")
+}
+
+model Hall {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  eventId        String  @db.Uuid
+  name           String
+  normalizedName String
+  capacity       Int
+  booths         Booth[]
+
+  @@unique([organizationId, eventId, normalizedName])
+}
+
+model Booth {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  eventId        String  @db.Uuid
+  hallId         String  @db.Uuid
+  hall           Hall    @relation(fields: [hallId], references: [id])
+  label          String
+  projectId      String? @db.Uuid
+
+  @@unique([organizationId, eventId, label])
+  @@unique([organizationId, eventId, projectId])
+}

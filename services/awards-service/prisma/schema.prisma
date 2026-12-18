@@ -1,0 +1,42 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/awards"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("AWARDS_URL")
+}
+
+model Result {
+  id             String @id @db.Uuid
+  organizationId String @db.Uuid
+  eventId        String @db.Uuid
+  projectId      String @db.Uuid
+  total          Int
+
+  @@index([organizationId, eventId])
+}
+
+model Publication {
+  organizationId String   @db.Uuid
+  eventId        String   @db.Uuid
+  standings      Json
+  approvedBy     String   @db.Uuid
+  publishedAt    DateTime @default(now())
+
+  @@id([organizationId, eventId])
+}
+
+model Inbox {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model Outbox {
+  id        String   @id @db.Uuid
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

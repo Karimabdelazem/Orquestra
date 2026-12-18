@@ -1,0 +1,30 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/registration"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("REGISTRATION_URL")
+}
+
+model Reservation {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  eventId        String   @db.Uuid
+  visitorId      String   @db.Uuid
+  passHash       String   @unique
+  cancelled      Boolean  @default(false)
+  entryLease     String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, eventId, cancelled])
+}
+
+model Outbox {
+  id        String   @id @db.Uuid
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

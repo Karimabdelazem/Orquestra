@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/notification"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("NOTIFICATION_URL")
+}
+
+model Notice {
+  id             String   @id @db.Uuid
+  organizationId String   @db.Uuid
+  eventId        String   @db.Uuid
+  visitorId      String?  @db.Uuid
+  kind           String
+  occurredAt     DateTime
+  reads          Read[]
+
+  @@index([organizationId, eventId, occurredAt])
+}
+
+model Read {
+  noticeId String @db.Uuid
+  notice   Notice @relation(fields: [noticeId], references: [id])
+  userId   String @db.Uuid
+
+  @@id([noticeId, userId])
+}
+
+model Inbox {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now())
+}

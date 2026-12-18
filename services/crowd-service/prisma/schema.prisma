@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/crowd"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CROWD_URL")
+}
+
+model Position {
+  visitorId      String  @db.Uuid
+  registrationId String  @id @db.Uuid
+  organizationId String  @db.Uuid
+  eventId        String  @db.Uuid
+  zoneId         String? @db.Uuid
+  revision       Int
+
+  @@index([organizationId, eventId, zoneId])
+}
+
+model Waiting {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  eventId        String   @db.Uuid
+  zoneId         String   @db.Uuid
+  visitorId      String   @db.Uuid
+  joinedAt       DateTime @default(now())
+
+  @@unique([organizationId, eventId, visitorId])
+}
+
+model Inbox {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now())
+}

@@ -1,0 +1,35 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/analytics"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("ANALYTICS_URL")
+}
+
+model Attendance {
+  registrationId String  @id @db.Uuid
+  organizationId String  @db.Uuid
+  eventId        String  @db.Uuid
+  active         Boolean @default(true)
+  entered        Boolean @default(false)
+  inside         Boolean @default(false)
+  revision       Int     @default(0)
+
+  @@index([organizationId, eventId])
+}
+
+model Mark {
+  id             String @id @db.Uuid
+  organizationId String @db.Uuid
+  eventId        String @db.Uuid
+  projectId      String @db.Uuid
+
+  @@index([organizationId, eventId])
+}
+
+model Inbox {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now())
+}
