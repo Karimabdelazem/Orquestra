@@ -4,6 +4,7 @@ import { Field, Panel, Empty } from "@/components/ui";
 import s from "./styles.module.css";
 import { ActionButton, ActionFields, PendingContext } from "./pending";
 import { MapPin, Pencil, Trash2 } from "lucide-react";
+import { Booths, BoothProjectSelect, boothProject } from "./booths";
 type Zone = ViewProps["data"]["zones"][number];
 type Booth = ViewProps["data"]["halls"][number]["booths"][number];
 function HallManagement({
@@ -169,8 +170,6 @@ export function Venues({
   const { t, tr } = useCopy();
   const admin = role === "Organizer";
   const [chosen, setChosen] = useState("");
-  const project = (id: string) =>
-    demo?.projects.find((p) => p.id === id)?.name || "—";
   const zone = data?.zones.find((x) => x.id === chosen) ?? data?.zones[0];
   const booths = data?.halls.find((h) => h.id === zone?.id)?.booths || [];
   return (
@@ -237,30 +236,15 @@ export function Venues({
                 clearFeedback={clearFeedback}
               />
             )}
-            {booths.map((b) => (
-              <div key={b.id} className={s.row}>
-                <b>{b.label}</b>
-                <span>
-                  {b.projectId ? project(b.projectId) : tr("Available", "متاح")}
-                </span>
-                {admin && b.projectId && (
-                  <ActionButton
-                    path={"venues/booths/" + b.id + "/assignment"}
-                    method="DELETE"
-                    className="btn outline"
-                    onClick={() =>
-                      write(
-                        "venues/booths/" + b.id + "/assignment",
-                        undefined,
-                        "DELETE",
-                      )
-                    }
-                  >
-                    {tr("Release", "إخلاء")}
-                  </ActionButton>
-                )}
-              </div>
-            ))}
+            <Booths
+              key={zone.id}
+              booths={booths}
+              halls={data.halls}
+              projects={demo.projects}
+              admin={admin}
+              write={write}
+              clearFeedback={clearFeedback}
+            />
             {role === "Visitor" &&
               (zone.myPlace ? (
                 <ActionButton
@@ -328,7 +312,7 @@ export function Venues({
           </Panel>
           {zone && (
             <Panel
-              title={tr("Allocate booth", "تخصيص جناح")}
+              title={tr("Add booth", "إضافة جناح")}
               description={zone.name}
             >
               <form
@@ -336,11 +320,13 @@ export function Venues({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const f = e.currentTarget;
+                  const projectId = boothProject(f);
                   if (
                     await write("venues/booths", {
                       hallId: zone.id,
                       label: inp(f, "label"),
-                      projectId: inp(f, "project"),
+                      ...(projectId ? { projectId } : {}),
+                      createOnly: true,
                     })
                   )
                     f.reset();
@@ -351,21 +337,18 @@ export function Venues({
                     <input
                       name="label"
                       placeholder="A-01"
+                      dir="ltr"
                       required
                       maxLength={16}
+                      pattern={"[a-zA-Z0-9\\-]{1,16}"}
                     />
                   </Field>
-                  <Field label={t("Project")}>
-                    <select name="project">
-                      {demo.projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                  <BoothProjectSelect
+                    projects={demo.projects}
+                    halls={data.halls}
+                  />
                   <ActionButton path="venues/booths" className="btn outline">
-                    {tr("Assign booth", "تخصيص الجناح")}
+                    {tr("Create booth", "إنشاء جناح")}
                   </ActionButton>
                 </ActionFields>
               </form>

@@ -74,6 +74,97 @@ await patchHall(hv, hallA.id, { capacity: 9 }, 403);
 await patchHall(admin, hallA.id, { capacity: 9 }, 400);
 await del(hv, "venues/" + hallA.id, 403);
 await del(admin, "venues/" + hallA.id, 400);
+// Booth CRUD and allocation across halls in the same event.
+const bp = (id) => "venues/booths/" + id;
+const patchBooth = (token, id, body, expected = 200) =>
+  request(token, bp(id), body, expected, "PATCH");
+const createBooth = (hallId, label, projectId) =>
+  request(hm, "venues/booths", { hallId, label, projectId, createOnly: true });
+const b1 = await createBooth(hallA.id, "b-01");
+const b2 = await createBooth(hallB.id, "b-02");
+assert.equal(b1.label, "B-01");
+assert.equal(b1.projectId, null);
+assert.equal((await get(hv, bp(b1.id))).hallId, hallA.id);
+await request(
+  hm,
+  "venues/booths",
+  {
+    hallId: hallA.id,
+    label: "b-01",
+    projectId: hs.projects[0].id,
+    createOnly: true,
+  },
+  409,
+);
+assert.equal((await get(hm, bp(b1.id))).projectId, null);
+await request(
+  hm,
+  "venues/booths",
+  { hallId: hallA.id, label: "bad ref", createOnly: true },
+  400,
+);
+await request(
+  hm,
+  "venues/booths",
+  { hallId: hallA.id, label: "B-03", createOnly: "yes" },
+  400,
+);
+await patchBooth(hm, b1.id, { label: "b-02" }, 409);
+await patchBooth(hm, b1.id, { label: null }, 400);
+await patchBooth(hm, b1.id, { label: "bad ref" }, 400);
+await patchBooth(hm, b1.id, {}, 400);
+await patchBooth(hm, b1.id, { projectId: randomUUID() }, 400);
+await patchBooth(hv, b1.id, { label: "HACK" }, 403);
+await patchBooth(admin, b1.id, { label: "OTHER" }, 404);
+await request(admin, bp(b1.id), undefined, 404);
+await del(hv, bp(b1.id), 403);
+await del(admin, bp(b1.id), 404);
+const changedBooth = await patchBooth(hm, b1.id, {
+  label: "b-11",
+  projectId: hs.projects[0].id,
+});
+assert.equal(changedBooth.label, "B-11");
+assert.equal(changedBooth.projectId, hs.projects[0].id);
+await patchBooth(hm, b2.id, { projectId: hs.projects[0].id }, 409);
+const moved = await patchBooth(hm, b1.id, { projectId: hs.projects[1].id });
+assert.equal(moved.projectId, hs.projects[1].id);
+assert.equal((await del(hm, bp(b1.id), 409)).code, "BOOTH_ASSIGNED");
+await patchBooth(hm, b2.id, { projectId: hs.projects[0].id });
+await patchBooth(hm, b1.id, { projectId: null });
+await del(hm, bp(b1.id));
+await request(hm, bp(b1.id), undefined, 404);
+await del(hm, bp(b2.id) + "/assignment");
+// Existing clients may still allocate an existing free booth by POST.
+await request(hm, "venues/booths", {
+  hallId: hallB.id,
+  label: "B-02",
+  projectId: hs.projects[0].id,
+});
+assert.equal((await get(hm, bp(b2.id))).projectId, hs.projects[0].id);
+await del(hm, bp(b2.id) + "/assignment");
+const assignDeleteRace = await Promise.all([
+  patchBooth(hm, b2.id, { projectId: hs.projects[0].id }, null),
+  request(hm, bp(b2.id), undefined, null, "DELETE"),
+]);
+assert.ok(
+  !(assignDeleteRace[0] === 200 && assignDeleteRace[1] === 200),
+  "assign and delete both succeeded",
+);
+assert.ok(
+  assignDeleteRace[0] === 200 || assignDeleteRace[1] === 200,
+  "both operations unexpectedly failed",
+);
+if (assignDeleteRace[0] === 200) {
+  await del(hm, bp(b2.id) + "/assignment");
+  await del(hm, bp(b2.id));
+}
+checks++;
+assert.ok(
+  !(await get(hm, "venues"))
+    .flatMap((h) => h.booths)
+    .some((b) => [b1.id, b2.id].includes(b.id)),
+);
+checks++;
 const booth = await request(hm, "venues/booths", {
   hallId: hallA.id,
   label: "CRUD-1",
