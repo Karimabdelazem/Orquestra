@@ -1,0 +1,45 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/judging"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("JUDGING_URL")
+}
+
+model Assignment {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  eventId        String      @db.Uuid
+  projectId      String      @db.Uuid
+  judgeId        String      @db.Uuid
+  evaluation     Evaluation?
+
+  @@unique([organizationId, eventId, projectId, judgeId])
+}
+
+model Evaluation {
+  id           String     @id @default(uuid()) @db.Uuid
+  assignmentId String     @unique @db.Uuid
+  assignment   Assignment @relation(fields: [assignmentId], references: [id])
+  scores       Int[]
+  total        Int
+  comment      String
+  submittedAt  DateTime   @default(now())
+}
+
+model Closed {
+  organizationId String @db.Uuid
+  eventId        String @db.Uuid
+
+  @@id([organizationId, eventId])
+}
+
+model Outbox {
+  id        String   @id @db.Uuid
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

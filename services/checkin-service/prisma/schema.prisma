@@ -1,0 +1,43 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/checkin"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CHECKIN_URL")
+}
+
+model Visit {
+  registrationId String  @id @db.Uuid
+  organizationId String  @db.Uuid
+  eventId        String  @db.Uuid
+  visitorId      String  @db.Uuid
+  inside         Boolean @default(false)
+  zoneId         String? @db.Uuid
+  revision       Int     @default(0)
+  leaseId        String? @db.Uuid
+
+  @@index([organizationId, eventId, zoneId])
+}
+
+model Scan {
+  id             String   @id @db.Uuid
+  organizationId String   @db.Uuid
+  eventId        String   @db.Uuid
+  registrationId String   @db.Uuid
+  actorId        String   @db.Uuid
+  action         String
+  zoneId         String?  @db.Uuid
+  occurredAt     DateTime @default(now())
+
+  @@index([organizationId, eventId, occurredAt])
+}
+
+model Outbox {
+  id        String   @id @db.Uuid
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

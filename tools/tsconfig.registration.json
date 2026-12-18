@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "outDir": "../dist/neon-registration" },
+  "include": ["../services/registration-service/src/**/*.ts"]
+}
