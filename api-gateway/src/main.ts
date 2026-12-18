@@ -1,4 +1,6 @@
 import { IdentityGateway } from "./identity";
+import { accountSnapshot, allowedWorkspaceRoute, resolveAccountOperations, visitStatus } from "./account-operations";
+import { Actor } from "../../packages/shared-contracts/src";
 import "reflect-metadata";
 import {
   All,
@@ -9,6 +11,7 @@ import {
   Req,
   Res,
   ForbiddenException,
+  HttpException,
   ConflictException,
   NotFoundException,
   ServiceUnavailableException,
@@ -24,26 +27,32 @@ import {
 } from "../../packages/transport/src/http";
 const room = (s: Scope) => s.organizationId + ":" + s.eventId;
 let io: Server;
-const hallActivity = new Map<string, { readers: number; editing: boolean }>();
+const hallActivity = new Map<string, { readers: number; editing: boolean; scans:number; queues:number }>();
 function guardHallChange(actor: Scope, path: string, method: string) {
   const edit = /^(PATCH|DELETE)$/.test(method) && /^venues\/[^/]+$/.test(path);
+  const scan=method!=="GET"&&(path==="checkins"||path==="checkins/self-exit");
+  const queue=method!=="GET"&&path==="crowd/queue";
   const use =
     method !== "GET" &&
-    (path === "checkins" ||
+    (scan ||
       path === "crowd/queue" ||
       path === "venues" ||
       path.startsWith("venues/booths"));
   if (!edit && !use) return () => {};
   const key = room(actor);
-  const state = hallActivity.get(key) ?? { readers: 0, editing: false };
-  if (state.editing || (edit && state.readers > 0))
+  const state = hallActivity.get(key) ?? { readers: 0, editing: false, scans:0, queues:0 };
+  if (state.editing || (edit && state.readers > 0) || (scan && state.queues>0) || (queue && state.scans>0))
     throw new ConflictException("HALL_OPERATION_BUSY");
   if (edit) state.editing = true;
   else state.readers++;
+  if(scan)state.scans++;
+  if(queue)state.queues++;
   hallActivity.set(key, state);
   return () => {
     if (edit) state.editing = false;
     else state.readers--;
+    if(scan)state.scans--;
+    if(queue)state.queues--;
     if (!state.editing && !state.readers) hallActivity.delete(key);
   };
 }
@@ -73,6 +82,16 @@ class Gateway {
       .set("Cache-Control", "no-store")
       .json(JSON.parse(process.env.ORQ_DEMO_DATA));
   }
+  @All("api/v1/ops-workspace/:orgId/*path")
+  async accountRoute(@Req() req:Request,@Res() res:Response){
+    const [orgId,...segments]=req.originalUrl.split("?")[0].slice("api/v1/ops-workspace/".length+1).split("/");
+    const path=segments.join("/");
+    if(!(req.method==="GET"&&path==="snapshot")&&!allowedWorkspaceRoute(path,req.method))
+      throw new NotFoundException("UNKNOWN_ROUTE");
+    const session=await resolveAccountOperations(req.headers.authorization||"",orgId);
+    if(path==="snapshot")return res.set("Cache-Control","no-store").json(await accountSnapshot(session));
+    return this.forward(req,res,session.actor,session.authorization,path);
+  }
   @All("api/v1/*path")
   async route(@Req() req: Request, @Res() res: Response) {
     const path = req.originalUrl.slice("/api/v1/".length).split("?")[0];
@@ -85,9 +104,18 @@ class Gateway {
       throw new NotFoundException("UNKNOWN_ROUTE");
     const auth = req.headers.authorization || "";
     const actor = authenticate(auth.startsWith("Bearer ") ? auth.slice(7) : "");
+    return this.forward(req,res,actor,auth,path);
+  }
+  private async forward(req:Request,res:Response,actor:Actor,auth:string,path:string) {
+    const [name]=path.split("/");
     const query = new URL(req.originalUrl, "http://localhost").search;
     const releaseHall = guardHallChange(actor, path, req.method);
     try {
+      // Queue writes cannot race with a hall scan through the public gateway.
+      if (path==="crowd/queue" && req.method==="POST" && actor.role==="Visitor") {
+        const status = await visitStatus(auth);
+        if(status.visit?.zoneId)throw new ConflictException("ALREADY_IN_HALL");
+      }
       const upstream = await fetch(
         "http://127.0.0.1:" + ports[name as Route] + "/" + path + query,
         {
@@ -109,7 +137,8 @@ class Gateway {
           "Content-Type": "application/json",
         })
         .send(data);
-    } catch {
+    } catch (error) {
+      if(error instanceof HttpException)throw error;
       throw new ServiceUnavailableException("SERVICE_UNAVAILABLE");
     } finally {
       releaseHall();

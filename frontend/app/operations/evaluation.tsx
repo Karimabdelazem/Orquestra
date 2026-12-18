@@ -6,7 +6,8 @@ import { ActionButton, ActionFields } from "./pending";
 import { Award } from "lucide-react";
 export function Evaluation({ role, write, data, demo }: ViewProps) {
   const { t, tr } = useCopy();
-  const admin = role === "Organizer";
+  const admin = role === "Organizer" || role === "Admin";
+  const judges=demo.judges??(demo.judgeId?[{id:demo.judgeId,name:tr("Demo judge","حكم تجريبي")}]:[]);
   const [assignment, setAssignment] = useState("");
   const [scores, setScores] = useState([5, 5, 5, 5]);
   const [approved, setApproved] = useState(false);
@@ -21,7 +22,7 @@ export function Evaluation({ role, write, data, demo }: ViewProps) {
       {admin && data.judging && (
         <Panel
           title={t("Judge assignments")}
-          description={tr("Local demo judge", "حكم الديمو")}
+          description={tr("Select an eligible judge and project.", "اختار محكّم ومشروع من القائمة.")}
         >
           <form
             className="stack"
@@ -29,7 +30,7 @@ export function Evaluation({ role, write, data, demo }: ViewProps) {
               e.preventDefault();
               void write("judging/assignments", {
                 projectId: inp(e.currentTarget, "project"),
-                judgeId: demo.judgeId,
+                judgeId: inp(e.currentTarget,"judge"),
               });
             }}
           >
@@ -43,10 +44,16 @@ export function Evaluation({ role, write, data, demo }: ViewProps) {
                   ))}
                 </select>
               </Field>
+              <Field label={tr("Judge","المحكّم")}>
+                <select name="judge" required>
+                  {!judges.length&&<option value="">{tr("No eligible judges","لا يوجد محكّمون")}</option>}
+                  {judges.map(j=><option value={j.id} key={j.id}>{j.name}</option>)}
+                </select>
+              </Field>
               <ActionButton
                 path="judging/assignments"
                 className="btn primary"
-                disabled={data.judging.closed}
+                disabled={data.judging.closed||!judges.length||!demo.projects.length}
               >
                 {t("Assign judge")}
               </ActionButton>

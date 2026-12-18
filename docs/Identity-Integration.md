@@ -52,8 +52,7 @@ Admin can reassign membership roles and issue new codes from the website.
   session with Auth, and is authoritative for organization membership.
   Admin cannot be created via registration, an invite or the CRUD API.
 - Frontend uses the existing same-origin cookie BFF and identity gateway.
-  Event/operations preview remains separate; real event-level permissions
-  still need the team's service integration. Email delivery/password recovery
+  See the Hotfix 012 section below for the authenticated operations workspace; real event-level permissions still need the team's service integration. Email delivery/password recovery
   are not included. Codes can be copied and shared privately.
 
 ## Manual test
@@ -68,3 +67,64 @@ Admin can reassign membership roles and issue new codes from the website.
 5. Create, edit and delete a spare test user via Users. Verify password change
    and deletion revoke sessions. Confirm the deleted account cannot login.
 6. Test Arabic/English and mobile layout.
+
+## Authenticated operations (Hotfix 012)
+
+After Hotfix 012, the organization's **Open operations** button opens
+`/operations/<organizationId>`. The original mock workspace and private
+local-demo link remain isolated legacy previews. The new workspace is enabled
+only by the unified development runner; no extra connection strings, schema
+migrations or new dependencies are required.
+
+The API gateway revalidates the account session and the current organization
+role for **every** workspace request, via Organizations and Auth. The gateway
+issues a short-lived, server-only signed scope credential for the existing
+operations services. It never returns that credential to the browser. HTTP
+writes retain the existing authorization checks, organization/event scoping
+and service validation. The browser gets a single role-filtered snapshot via
+its existing HttpOnly cookies; no role dropdown or browser-generated role
+claims. A deleted/demoted account is denied on its next request, even with a
+previously valid session. A request already in flight can finish.
+
+### Scope and ownership
+
+The four remaining services (Event Planning and Exhibitions packages) are
+not in the inspected baseline. This patch deliberately does not implement
+another Events or Projects database. The gateway uses a distinct deterministic
+test event UUID per organization, three sample project IDs, capacity 100,
+and published status for **development testing only**. Operations records
+are real persisted rows in the ten-service development stack, scoped to that
+test event; they are not actual planned events and are not automatically
+migrated to future real events. Replace the test context resolver with an
+approved event/catalog API contract when the other packages are available.
+Actual event-level participation policy, publication/capacity rules and the
+real project/eligible-judge catalog remain integration requirements.
+
+A role is membership-scoped. Admin can enter any organization; Organizer
+can manage event operations but not create organizations or issue membership
+invitations; Staff checks passes; Judge sees assigned scorecards; Visitor
+can reserve their own pass, join a queue and view published results; Exhibitor
+can view available floor-plan/results and notifications. The server derives
+the actor and role; an account without membership gets 404. Judge selection
+comes from the organization's Judge membership roster. Admin should remove
+inactive memberships left by deleted users before assigning them; an inactive
+account cannot log in or submit scores. The real workspace uses manual refresh
+(and refresh after writes) rather than exposing operations JWTs to Socket.IO.
+The legacy private demo continues its existing socket behavior.
+
+### Test from the website
+
+1. Login as Admin; in Organizations & invitations select MSA and open
+   operations. Create a hall and confirm it remains after refresh.
+2. Invite different test accounts as Visitor, Staff, Organizer, and Judge.
+   Open the same organization from each account, in separate browser sessions.
+3. A Visitor should see My pass, reserve a pass, and copy its code.
+   Staff should see Scanner and can check that pass in/out; hall changes
+   are denied. Organizer can manage halls/booths and see metrics.
+4. Organizer assigns a sample project to the organization Judge. Judge can
+   submit the scorecard. Organizer publishes results. Visitor refreshes
+   and sees published results only.
+5. Create another organization. Log in as a member only of MSA and try its
+   operations URL; access must be rejected.
+6. Change a user's role or remove them in Admin, then refresh their workspace.
+   A stale browser cannot perform privileged operations after demotion.

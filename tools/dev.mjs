@@ -110,7 +110,7 @@ async function main() {
   console.log("Checking Neon operations databases and building backend...");
   let operations, auth, organizations;
   try {
-    operations = await prepareOperationsDev(base);
+    operations = await prepareOperationsDev({...base, ORQ_IDENTITY_WORKSPACE:"1"});
   } catch {
     throw new Error("Operations preparation failed. Run node tools/neon-operations.mjs check and check the existing backend build.");
   }

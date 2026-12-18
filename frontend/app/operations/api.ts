@@ -1,6 +1,10 @@
-export type Role = "Organizer" | "Staff" | "Visitor" | "Judge";
-export type Demo = {
-  projects: { id: string; name: string }[];
+export type Role = "Organizer" | "Staff" | "Visitor" | "Judge" | "Admin" | "Exhibitor";
+export type Catalog = {
+  projects:{id:string;name:string}[];
+  judges?:{id:string;name:string}[];
+  judgeId?:string;
+};
+export type Demo = Catalog & {
   judgeId: string;
   sessions: { role: Role; token: string }[];
 };
@@ -26,6 +30,7 @@ type Board = {
 type Notice = { id: string; kind: string; read: boolean; occurredAt: string };
 export type Snapshot = {
   zones: Zone[];
+  visit?: { inside:boolean; zoneId:string|null; revision:number };
   halls: { id: string; booths: Booth[] }[];
   notices: Notice[];
   stats?: {
@@ -65,7 +70,7 @@ export async function api<T>(
 }
 export async function snapshot(token: string, role: Role): Promise<Snapshot> {
   const read = <T>(path: string) => api<T>(token, path);
-  const manage = role === "Organizer";
+  const manage = role === "Organizer" || role === "Admin";
   const [zones, halls, notices, stats, passes, judging, board] =
     await Promise.all([
       read<Snapshot["zones"]>("crowd"),
@@ -92,4 +97,22 @@ export async function snapshot(token: string, role: Role): Promise<Snapshot> {
     judging,
     board,
   };
+}
+
+export type AccountWorkspace = {
+  context:Catalog & {organizationId:string;organizationName:string;eventId:string;role:Role;capacity:number;testWorkspace:true};
+  data:Snapshot;
+};
+export class WorkspaceError extends Error {
+  constructor(public status:number,code:string){super(code);}
+}
+export async function accountApi<T>(organizationId:string,path:string,method="GET",body?:unknown):Promise<T>{
+  let r:Response;
+  try{r=await fetch("/api/identity/ops-workspace/"+encodeURIComponent(organizationId)+"/"+path,{
+    method,cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(30000),
+    ...(body!==undefined?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})
+  });}catch{throw new WorkspaceError(503,"SERVICE_UNAVAILABLE");}
+  const data=await r.json().catch(()=>null);
+  if(!r.ok)throw new WorkspaceError(r.status,data?.code||data?.message||"SERVICE_UNAVAILABLE");
+  return data as T;
 }

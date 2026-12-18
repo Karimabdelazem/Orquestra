@@ -4,6 +4,13 @@ const gateway = "http://127.0.0.1:4000/api/v1/";
 const access = "orq_identity_access";
 const refresh = "orq_identity_refresh";
 const uuid = "[a-fA-F0-9-]{36}";
+const ops="ops-workspace/"+uuid+"/";
+const operations:Record<string,RegExp>={
+  GET:new RegExp("^"+ops+"(?:snapshot|registrations|checkins|venues(?:/"+uuid+"|/booths/"+uuid+")?|crowd|judging|awards|notifications|analytics)$"),
+  POST:new RegExp("^"+ops+"(?:registrations|checkins(?:/self-exit)?|venues|venues/booths|crowd/queue|judging/assignments|judging/evaluations|awards/publish)$"),
+  PATCH:new RegExp("^"+ops+"(?:venues/"+uuid+"|venues/booths/"+uuid+"|notifications/"+uuid+"/read)$"),
+  DELETE:new RegExp("^"+ops+"(?:registrations/"+uuid+"|venues/"+uuid+"|venues/booths/"+uuid+"(?:/assignment)?|crowd/queue)$"),
+};
 const allowed: Record<string,RegExp> = {
   GET: new RegExp("^(users/me|admin/users(?:/"+uuid+")?|organizations(?:/"+uuid+")?)$"),
   POST: new RegExp("^(auth/(register|login|logout)|admin/users|organizations(?:/join|/"+uuid+"/(?:invitations|members))?)$"),
@@ -37,7 +44,7 @@ type Context={params:Promise<{path:string[]}>};
 async function handle(req:NextRequest,{params}:Context) {
   const path=(await params).path.join("/");
   const method=req.method;
-  if(!allowed[method]?.test(path))return json({message:"UNKNOWN_ROUTE"},404);
+  if(!allowed[method]?.test(path)&&!operations[method]?.test(path))return json({message:"UNKNOWN_ROUTE"},404);
   // Local same-origin session API; never accepts cross-origin writes.
   if(method!=="GET") {
     const origin=req.headers.get("origin");

@@ -1,8 +1,8 @@
-import type { Demo, Role, Snapshot } from "./api";
+import type { Catalog, Role, Snapshot } from "./api";
 import { useLocale } from "@/lib/locale";
 export type ViewProps = {
   data: Snapshot;
-  demo: Demo;
+  demo: Catalog;
   role: Role;
   write: (path: string, body?: unknown, method?: string) => Promise<boolean>;
 };

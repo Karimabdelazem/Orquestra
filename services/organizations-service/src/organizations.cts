@@ -94,6 +94,24 @@ export class Organizations {
       return {...organization,role:"Admin",members,invitations};
     },{isolationLevel:"RepeatableRead"});
   }
+  async operationsAccess(a:Actor,orgId:string){
+    // One authoritative scope resolution. Operations roles are per organization,
+    // not part of the account JWT or a value selected by the browser.
+    return this.db.$transaction(async tx=>{
+      const org=await this.organization(tx,orgId);
+      let role:string=a.platformRole;
+      if(role!=="Admin"){
+        const m=await tx.member.findUnique({where:{organizationId_accountId:{organizationId:org.id,accountId:a.id}}});
+        if(!m)throw new NotFoundException("ORGANIZATION_NOT_FOUND");
+        role=m.role==="Owner"?"Visitor":m.role;
+      }
+      const judges=role==="Admin"||role==="Organizer"
+        ? await tx.member.findMany({where:{organizationId:org.id,role:"Judge"},select:{accountId:true,displayName:true},orderBy:{createdAt:"asc"}})
+        : [];
+      return {accountId:a.id,organizationId:org.id,organizationName:org.name,role,
+        judges:judges.map(j=>({id:j.accountId,name:j.displayName}))};
+    },{isolationLevel:"RepeatableRead"});
+  }
   async assign(a:Actor,orgId:string,target:Actor,dto:AssignDto){
     this.admin(a);
     return this.db.$transaction(async tx=>{

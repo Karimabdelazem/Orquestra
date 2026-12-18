@@ -11,6 +11,7 @@ class Api {
   @Get("organizations") async list(@Headers("authorization") token?:string) { return this.organizations.list(await this.identity.actor(token)); }
   @Post("organizations") async create(@Body() dto:NameDto,@Headers("authorization") token?:string) { return this.organizations.create(await this.identity.actor(token),dto); }
   @Post("organizations/join") async join(@Body() dto:JoinDto,@Headers("authorization") token?:string) { return this.organizations.join(await this.identity.actor(token),dto); }
+  @Get("organizations/:orgId/operations-access") async access(@Param("orgId") orgId:string,@Headers("authorization") token?:string){return this.organizations.operationsAccess(await this.identity.actor(token),orgId);}
   @Get("organizations/:orgId") async details(@Param("orgId") orgId:string,@Headers("authorization") token?:string) {return this.organizations.details(await this.identity.actor(token),orgId);}
   @Patch("organizations/:orgId") async rename(@Param("orgId") orgId:string,@Body() dto:NameDto,@Headers("authorization") token?:string){return this.organizations.rename(await this.identity.actor(token),orgId,dto);}
   @Post("organizations/:orgId/invitations") async invite(@Param("orgId") orgId:string,@Body() dto:RoleDto,@Headers("authorization") token?:string){return this.organizations.invite(await this.identity.actor(token),orgId,dto);}
