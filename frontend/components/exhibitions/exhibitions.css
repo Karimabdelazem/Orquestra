@@ -1,0 +1,30 @@
+/* Package 5 – Exhibitions (Mazen). Scoped "ex-" classes on top of the shared design tokens. */
+.ex-page{display:grid;gap:26px}
+.ex-card-link{display:block;height:100%}
+.ex-card-link .project-card{height:100%;display:flex;flex-direction:column}
+.ex-card-link .project-body{flex:1;align-content:start}
+.ex-tags{display:flex;flex-wrap:wrap;gap:6px}
+.ex-tag{font-size:11px;color:var(--muted);background:#f4ece4;border-radius:20px;padding:3px 9px}
+.ex-reasons{display:grid;gap:3px;border-top:1px solid var(--line);padding-top:10px;margin:0;list-style:none}
+.ex-reasons li{font-size:12px;color:var(--teal)}
+.ex-score{font-size:12px;font-weight:800;color:var(--teal)}
+.ex-detail{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:start}
+.ex-detail .project-art{min-height:210px;border-radius:12px}
+.ex-detail h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.06em;margin:8px 0}
+.ex-lead{font-size:17px;color:var(--ink)}
+.ex-live{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:750}
+.ex-live i{width:8px;height:8px;border-radius:50%;background:#c9bfb7}
+.ex-live.on{color:var(--teal)}.ex-live.on i{background:var(--teal);animation:ex-pulse 1.6s infinite}
+.ex-commit{font-weight:750;color:var(--ink)}
+.ex-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.ex-step{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:16px;display:grid;gap:6px}
+.ex-step b{color:var(--action);font-size:12px}
+.ex-secret{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 12px;background:#fffdfa}
+.ex-secret code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-queue{display:grid;gap:12px}
+.ex-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px);gap:16px;border:1px solid var(--line);border-radius:10px;padding:16px;background:#fffdfa}
+.ex-rank{font-size:30px;font-weight:800;letter-spacing:-.05em;color:var(--action)}
+.ex-built{font-size:11px;color:var(--muted)}
+@keyframes ex-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media(max-width:850px){.ex-detail,.ex-row{grid-template-columns:1fr}.ex-steps{grid-template-columns:repeat(2,1fr)}}
+@media(prefers-reduced-motion:reduce){.ex-live.on i{animation:none}}
