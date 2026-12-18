@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { services } from "./config.mjs";
 import { fixture, issue } from "./fixtures.mjs";
-import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 const local = process.argv.includes("--local-bus");
@@ -11,6 +11,9 @@ let closing = false;
 async function stop(code = 0) {
   if (closing) return;
   closing = true;
+  try {
+    rmSync(".orquestra/demo.key", { force: true });
+  } catch {}
   for (const child of children) child.kill();
   for (const close of closers.reverse()) await close();
   process.exit(code);
@@ -22,6 +25,9 @@ async function start() {
     writeFileSync(file, JSON.stringify(fixture()), { mode: 0o600 });
   const { scope, actors } = JSON.parse(readFileSync(file, "utf8"));
   const key = randomBytes(32).toString("hex");
+  // Local-only key file so the Next.js workspace Venue screen can read the same demo sessions
+  // without putting the private key in the URL. Removed again in stop(); .orquestra is gitignored.
+  writeFileSync(".orquestra/demo.key", key, { mode: 0o600 });
   process.env.ORQ_DEMO_KEY = key;
   process.env.ORQ_DEMO_DATA = JSON.stringify({
     projects: scope.projects,
