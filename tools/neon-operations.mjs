@@ -346,7 +346,9 @@ async function runtime(urls, verify) {
   const { folder, env: localSecrets } = secrets();
   // Keep local state separate from the embedded PostgreSQL demo.
   const env = { ...process.env, ...localSecrets };
-  for (const name of services) env[key(name)] = urls[name].pooled;
+  // Use direct connections for the local runtime. PgBouncer pooled URLs are validated
+  // by check(), but this multi-service outbox/integration workload is more stable on direct.
+  for (const name of services) env[key(name)] = urls[name].direct;
   const frontEnv = { ...process.env };
   for (const k of Object.keys(frontEnv))
     if (
