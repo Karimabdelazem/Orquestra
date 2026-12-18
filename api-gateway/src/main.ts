@@ -1,3 +1,4 @@
+import { IdentityGateway } from "./identity";
 import "reflect-metadata";
 import {
   All,
@@ -115,7 +116,7 @@ class Gateway {
     }
   }
 }
-@Module({ controllers: [Gateway] })
+@Module({ controllers: [IdentityGateway, Gateway] })
 class App {}
 export async function gateway() {
   const app = await NestFactory.create(App, {

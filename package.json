@@ -25,13 +25,14 @@
     "generate": "node tools/db.mjs generate",
     "setup": "node tools/setup.mjs",
     "migrate": "node --env-file=.orquestra/.env tools/db.mjs migrate",
-    "dev": "node --env-file=.orquestra/.env tools/start.mjs",
+    "dev": "node tools/dev.mjs",
     "test:integration": "node --env-file=.orquestra/.env tools/integration.mjs",
     "format:check": "prettier --check \"api-gateway/src/**/*.ts\" \"packages/*/src/**/*.ts\" \"services/*/src/**/*.ts\" \"tools/*.mjs\"",
     "demo": "node tools/demo.mjs",
     "verify": "node tools/demo.mjs --verify",
     "infra:up": "docker compose --env-file .orquestra/.env -f infra/compose.yaml up -d --wait",
-    "infra:stop": "docker compose --env-file .orquestra/.env -f infra/compose.yaml stop"
+    "infra:stop": "docker compose --env-file .orquestra/.env -f infra/compose.yaml stop",
+    "dev:local": "node --env-file=.orquestra/.env tools/start.mjs"
   },
   "jest": {
     "testEnvironment": "node",

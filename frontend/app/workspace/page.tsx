@@ -1,1 +1,2 @@
-import {redirect} from 'next/navigation';export default function Workspace(){redirect('/workspace/overview')}
+import {redirect} from 'next/navigation';
+export default function Workspace(){redirect('/account')}

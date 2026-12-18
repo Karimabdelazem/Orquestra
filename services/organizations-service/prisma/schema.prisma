@@ -1,0 +1,44 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../../node_modules/@orq-db/organizations"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("ORGANIZATIONS_URL")
+}
+enum OrgRole {
+  Owner
+  Organizer
+  Staff
+  Judge
+  Exhibitor
+  Visitor
+}
+model Organization {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime     @default(now())
+  members   Member[]
+  invites   Invitation[]
+}
+model Member {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accountId      String       @db.Uuid
+  displayName    String
+  role           OrgRole
+  createdAt      DateTime     @default(now())
+  @@unique([organizationId, accountId])
+  @@index([accountId])
+}
+model Invitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tokenHash      String       @unique
+  role           OrgRole
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  @@index([organizationId])
+}

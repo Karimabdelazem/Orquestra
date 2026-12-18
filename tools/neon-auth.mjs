@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,9 +108,9 @@ async function runtime(env, verify) {
       return;
     }
     stage = "Auth health"; let ready = false;
-    for (let i=0;i<60;i++) {
+    for (let i=0;i<240;i++) {
       if (child.exitCode !== null) break;
-      try { if ((await fetch("http://127.0.0.1:4001/health")).ok) { ready=true; break; } } catch {}
+      try { if ((await fetch("http://127.0.0.1:4001/health", {signal: AbortSignal.timeout(1000)})).ok) { ready=true; break; } } catch {}
       await wait(250);
     }
     requireThat(ready,"Auth did not start.");
@@ -120,7 +120,7 @@ async function runtime(env, verify) {
 }
 async function main() {
   const mode = process.argv[2];
-  requireThat(["connect","check","deploy","run","verify"].includes(mode),"Choose connect, check, deploy, run or verify.");
+  requireThat(["connect","check","deploy","run","verify","bootstrap-admin"].includes(mode),"Choose connect, check, deploy, run, verify or bootstrap-admin.");
   generate();
   if (mode === "connect") {
     stage = "private input";
@@ -141,6 +141,49 @@ async function main() {
     console.log("PASS Auth migration");
     return;
   }
+  if(mode === "bootstrap-admin") {
+    stage = "administrator bootstrap";
+    await free();
+    requireThat(process.stdin.isTTY,"Use interactive PowerShell.");
+    const emailPrompt=createInterface({input:process.stdin,output:process.stdout});
+    let email;
+    try {email=(await emailPrompt.question("Administrator email (existing account will be promoted and password reset): ")).trim();} finally{emailPrompt.close();}
+    requireThat(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<=254,"Invalid email.");
+    const rl=createInterface({input:process.stdin,output:new Writable({write(_c,_e,cb){cb();}}),terminal:true,historySize:0});
+    rl.once("SIGINT",()=>{rl.close();process.exit(130);});
+    let password,again;
+    try{
+      console.log("Enter administrator password (hidden; 12–128 characters):");password=await rl.question("");
+      console.log("Repeat administrator password (hidden):");again=await rl.question("");
+    }finally{rl.close();}
+    requireThat(password===again&&password.length>=12&&password.length<=128,"Passwords must match.");
+    run(["node_modules/typescript/bin/tsc","-p","services/auth-service/tsconfig.json"]);
+    const {provisionAdmin}=await import("../dist/services/auth-service/src/bootstrap.cjs");
+    const {PrismaClient}=await import("@orq-db/auth");
+    const db=new PrismaClient({datasourceUrl:settings.direct,log:[],errorFormat:"minimal"});
+    try{await provisionAdmin(db,email,password);console.log("PASS Administrator configured. Previous sessions revoked.");}
+    finally{await db.$disconnect();}
+    return;
+  }
   await runtime({AUTH_URL:settings.pooled,AUTH_JWT_SECRET:settings.secret},mode === "verify");
 }
-main().catch(() => { console.error("STOP " + stage + " — check the documented step. No database reset was performed."); process.exitCode=1; });
+// Used by tools/dev.mjs without invoking the standalone CLI.
+export async function prepareAuthDev(baseEnv) {
+  generate();
+  stage = "private settings";
+  const settings = saved();
+  await check(settings);
+  stage = "Auth build";
+  run(["node_modules/typescript/bin/tsc","-p","services/auth-service/tsconfig.json"]);
+  return {
+    name: "Auth",
+    args: [join(root, "dist/services/auth-service/src/main.cjs")],
+    cwd: root,
+    env: {...baseEnv, AUTH_URL: settings.pooled, AUTH_JWT_SECRET: settings.secret},
+    health: [{port: 4001, path: "/health"}],
+  };
+}
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  main().catch(() => { console.error("STOP " + stage + " — check the documented step. No database reset was performed."); process.exitCode=1; });
+}
+

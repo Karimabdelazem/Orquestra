@@ -1,8 +1,8 @@
 import "reflect-metadata";
-import { Body, Controller, Get, Headers, HttpCode, Module, Post, ValidationPipe } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpCode, Module, Param, Patch, Post, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { ApiBearerAuth, DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import { Auth, Db, LoginDto, RefreshDto, RegisterDto } from "./auth.cjs";
+import { Auth, AdminUpdateDto, Db, LoginDto, ProfileDto, RefreshDto, RegisterDto } from "./auth.cjs";
 
 @Controller()
 class Api {
@@ -14,6 +14,12 @@ class Api {
   @Get("users/me") @ApiBearerAuth() async me(@Headers("authorization") header?: string) {
     return (await this.auth.session(header)).account;
   }
+  @Patch("users/me") @ApiBearerAuth() update(@Body() dto: ProfileDto, @Headers("authorization") header?: string) { return this.auth.updateProfile(header, dto); }
+  @Get("admin/users") @ApiBearerAuth() listUsers(@Headers("authorization") h?:string){return this.auth.listUsers(h);}
+  @Get("admin/users/:id") @ApiBearerAuth() findUser(@Param("id") id:string,@Headers("authorization") h?:string){return this.auth.findUser(h,id);}
+  @Post("admin/users") @ApiBearerAuth() createUser(@Body() dto:RegisterDto,@Headers("authorization") h?:string){return this.auth.createUser(h,dto);}
+  @Patch("admin/users/:id") @ApiBearerAuth() editUser(@Param("id") id:string,@Body() dto:AdminUpdateDto,@Headers("authorization") h?:string){return this.auth.editUser(h,id,dto);}
+  @Delete("admin/users/:id") @ApiBearerAuth() deleteUser(@Param("id") id:string,@Headers("authorization") h?:string){return this.auth.deleteUser(h,id);}
   @Post("auth/logout") @HttpCode(200) @ApiBearerAuth() logout(@Headers("authorization") header?: string) {
     return this.auth.logout(header);
   }

@@ -1,4 +1,6 @@
-# Identity — Auth service (phase 1)
+# Identity — Auth service (phase 1 reference)
+
+**Current integration:** Hotfix 010 adds the Organizations service, gateway routing, cookie sessions and the real account UI. See [Identity-Integration.md](Identity-Integration.md) for the current run and test instructions. The original phase 1 description below is kept for reference.
 
 This patch adds an independently runnable Auth service for development, on loopback port 4001.
 It does not modify the existing gateway, operations runner, root build, frontend, or any of the eight operations services.

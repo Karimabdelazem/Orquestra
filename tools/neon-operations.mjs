@@ -414,6 +414,32 @@ async function runtime(urls, verify) {
     await stop();
   }
 }
+// Shared preparation for the unified development runner. No migration or process start.
+export async function prepareOperationsDev(baseEnv) {
+  process.chdir(root);
+  requireThat(existsSync("node_modules/prisma/build/index.js"), "Run npm ci first.");
+  const settings = {};
+  for (const name of services) {
+    stage = name + " configuration";
+    checkSchema(name);
+    settings[name] = readUrl(name);
+    await check(name, settings[name]);
+  }
+  stage = "backend build";
+  run(["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]);
+  const { folder, env: localSecrets } = secrets();
+  const env = { ...baseEnv, ...localSecrets };
+  for (const name of services) env[key(name)] = settings[name].pooled;
+  return {
+    name: "Operations",
+    args: [join(root, "tools/start.mjs"), "--local-bus"],
+    cwd: folder,
+    env,
+    health: [4000, 4005, 4006, 4007, 4008, 4011, 4012, 4013, 4014].map(
+      port => ({ port, path: "/health" }),
+    ),
+  };
+}
 async function main() {
   process.chdir(root);
   const mode = process.argv[2];
