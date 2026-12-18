@@ -1,23 +1,20 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import mongoose from 'mongoose';
-import { MemoryModel } from './memory-model';
+import { createMemoryPrisma, MemoryPrismaModels } from './memory-prisma';
 
 export const SECRET = 'test-secret';
 
 export interface Booted {
   app: INestApplication;
-  models: { project: MemoryModel; delivery: MemoryModel; category: MemoryModel; exhibitor: MemoryModel };
+  models: MemoryPrismaModels;
   token: (roles: string[], sub?: string, organizationId?: string) => string;
 }
 
-/** Boots the REAL AppModule (all modules, guards, pipes, interceptor, filter) with in-memory models. */
+/** Boots the REAL AppModule (all modules, guards, pipes, interceptor, filter) with an in-memory Prisma stand-in. */
 export async function boot(env: Record<string, string> = {}): Promise<Booted> {
   Object.assign(process.env, {
-    MONGODB_URI: 'mongodb://127.0.0.1:1',
-    MONGODB_DB_NAME: 'exhibitor_test',
+    DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/exhibitor_test',
     JWT_SECRET: SECRET,
     EVENTS_SERVICE_URL: 'http://events.test',
     RECOMMENDATION_SERVICE_URL: 'http://reco.test',
@@ -28,22 +25,12 @@ export async function boot(env: Record<string, string> = {}): Promise<Booted> {
   });
   const { AppModule } = await import('../../src/app.module');
   const { configureApp } = await import('../../src/main');
-  const { Project, WebhookDelivery } = await import('../../src/projects/schemas');
-  const { Category } = await import('../../src/categories/category.schema');
-  const { Exhibitor } = await import('../../src/exhibitors/exhibitor.schema');
+  const { PrismaService } = await import('../../src/prisma/prisma.service');
 
-  const models = {
-    project: new MemoryModel(),
-    delivery: new MemoryModel([['deliveryId']], false),
-    category: new MemoryModel([['eventId', 'slug']]),
-    exhibitor: new MemoryModel([['userId']]),
-  };
+  const mem = createMemoryPrisma();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(getConnectionToken()).useValue(mongoose.createConnection())
-    .overrideProvider(getModelToken(Project.name)).useValue(models.project)
-    .overrideProvider(getModelToken(WebhookDelivery.name)).useValue(models.delivery)
-    .overrideProvider(getModelToken(Category.name)).useValue(models.category)
-    .overrideProvider(getModelToken(Exhibitor.name)).useValue(models.exhibitor)
+    .overrideProvider(PrismaService)
+    .useValue(mem.client)
     .compile();
   const app = moduleRef.createNestApplication({ logger: false, rawBody: true });
   configureApp(app, 'exhibitor-test');
@@ -51,7 +38,7 @@ export async function boot(env: Record<string, string> = {}): Promise<Booted> {
   const jwt = new JwtService({ secret: SECRET });
   const token = (roles: string[], sub = `u-${roles[0]}`, organizationId?: string) =>
     jwt.sign({ sub, roles, ...(organizationId ? { organizationId } : {}) });
-  return { app, models, token };
+  return { app, models: mem.models, token };
 }
 
 /** Routes fetch() calls of the service to fake Omar's event-service and the recommendation fallback. */

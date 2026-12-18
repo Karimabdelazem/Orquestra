@@ -1,42 +1,34 @@
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import mongoose from 'mongoose';
-import { MemoryModel } from './memory-model';
+import { createMemoryPrisma, MemoryPrismaModels } from './memory-prisma';
 
 export const SECRET = 'test-secret';
 export const INTERNAL_KEY = 'internal-test-key';
 
-/** Boots the REAL AppModule with in-memory models instead of MongoDB. */
+/** Boots the REAL AppModule with an in-memory Prisma stand-in instead of PostgreSQL. */
 export async function boot() {
-  Object.assign(process.env, { MONGODB_URI: 'mongodb://127.0.0.1:1', JWT_SECRET: SECRET, INTERNAL_API_KEY: INTERNAL_KEY, RABBITMQ_URL: '' });
+  Object.assign(process.env, {
+    DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/recommendation_test',
+    JWT_SECRET: SECRET,
+    INTERNAL_API_KEY: INTERNAL_KEY,
+    RABBITMQ_URL: '',
+  });
   const { AppModule } = await import('../../src/app.module');
   const { configureApp } = await import('../../src/main');
-  const { CatalogProject, EventRef, ProcessedMessage } = await import('../../src/catalog/schemas');
-  const { InterestProfile } = await import('../../src/interests/interest-profile.schema');
-  const { Interaction } = await import('../../src/interactions/interaction.schema');
-  const models = {
-    catalog: new MemoryModel([['projectId']]),
-    events: new MemoryModel([['eventId']]),
-    processed: new MemoryModel([['messageId']], false),
-    interests: new MemoryModel([['userId']]),
-    interactions: new MemoryModel([['userId', 'projectId', 'type', 'bucket']]),
-  };
+  const { PrismaService } = await import('../../src/prisma/prisma.service');
+
+  const mem = createMemoryPrisma();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(getConnectionToken()).useValue(mongoose.createConnection())
-    .overrideProvider(getModelToken(CatalogProject.name)).useValue(models.catalog)
-    .overrideProvider(getModelToken(EventRef.name)).useValue(models.events)
-    .overrideProvider(getModelToken(ProcessedMessage.name)).useValue(models.processed)
-    .overrideProvider(getModelToken(InterestProfile.name)).useValue(models.interests)
-    .overrideProvider(getModelToken(Interaction.name)).useValue(models.interactions)
+    .overrideProvider(PrismaService)
+    .useValue(mem.client)
     .compile();
   const app: INestApplication = moduleRef.createNestApplication({ logger: false });
   configureApp(app, 'recommendation-test');
   await app.init();
   const jwt = new JwtService({ secret: SECRET });
   const token = (sub: string, roles = ['visitor']) => jwt.sign({ sub, roles });
-  return { app, models, token };
+  return { app, models: mem.models, token };
 }
 
 let n = 0;

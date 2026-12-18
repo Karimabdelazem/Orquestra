@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Role } from '../src/common/roles';
 import { assertCanManage, assertEditable, canTransition, canView } from '../src/projects/project-rules';
-import { ProjectStatus as S } from '../src/projects/schemas';
+import { ProjectStatus as S } from '../src/projects/project-status';
 
 describe('project rules', () => {
   it('only draft and rejected projects are editable', () => {

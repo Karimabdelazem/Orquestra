@@ -1,9 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { isDuplicateKeyError } from '../common/mongo-errors';
-import { HandledType } from './message.dto';
-import { CatalogProject, CatalogProjectDocument, EventRef, EventRefDocument, ProcessedMessage, ProcessedMessageDocument } from './schemas';
+import { isUniqueViolation } from '../common/prisma-errors';
+import { PrismaService } from '../prisma/prisma.service';
+import { HANDLED_TYPES, HandledType } from './message.dto';
 
 export interface Envelope {
   messageId: string;
@@ -12,66 +10,56 @@ export interface Envelope {
 }
 export type HandleResult = { processed: true; type: string } | { duplicate: true } | { ignored: true; reason: string };
 
+const dateOrNull = (value: unknown): Date | null => (value ? new Date(value as string) : null);
+
 // SERVICE: turns incoming messages into our local catalog (the same code for RabbitMQ and HTTP).
+// The processed-message marker and the catalog/event write happen in ONE PostgreSQL transaction:
+// a message is never marked as handled unless its data was applied, and duplicates are ignored.
 @Injectable()
 export class CatalogService {
   private readonly logger = new Logger('Catalog');
 
-  constructor(
-    @InjectModel(CatalogProject.name) private readonly catalog: Model<CatalogProjectDocument>,
-    @InjectModel(EventRef.name) private readonly events: Model<EventRefDocument>,
-    @InjectModel(ProcessedMessage.name) private readonly processed: Model<ProcessedMessageDocument>,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async handle(msg: Envelope): Promise<HandleResult> {
     if (!msg?.messageId || !msg.data) return { ignored: true, reason: 'not a valid envelope' };
-    if (!['project.published', 'event.published', 'event.updated', 'event.cancelled'].includes(msg.type)) {
+    if (!HANDLED_TYPES.includes(msg.type as HandledType)) {
       return { ignored: true, reason: `type ${msg.type} is not used here` };
     }
-    try {
-      await this.processed.create({ messageId: msg.messageId, type: msg.type });
-    } catch (err) {
-      if (isDuplicateKeyError(err)) return { duplicate: true };
-      throw err;
-    }
-
     const d = msg.data;
-    if (msg.type === 'project.published') {
-      await this.catalog
-        .findOneAndUpdate(
-          { projectId: String(d.projectId) },
-          {
-            $set: {
-              projectId: String(d.projectId),
-              eventId: String(d.eventId),
-              organizationId: d.organizationId ?? undefined,
-              title: String(d.title),
-              summary: d.summary ?? undefined,
-              category: String(d.category).toLowerCase(),
-              tags: Array.isArray(d.tags) ? d.tags.map((t: unknown) => String(t).toLowerCase()) : [],
-              coverImageUrl: d.coverImageUrl ?? undefined,
-              publishedAt: d.publishedAt ? new Date(d.publishedAt) : new Date(),
-            },
-          },
-          { upsert: true, new: true },
-        )
-        .exec();
-    } else {
-      const status = msg.type === 'event.cancelled' ? 'cancelled' : msg.type === 'event.published' ? 'published' : d.status ?? 'published';
-      await this.events
-        .findOneAndUpdate(
-          { eventId: String(d.eventId) },
-          { $set: { eventId: String(d.eventId), title: d.title, status, startsAt: d.startsAt, endsAt: d.endsAt } },
-          { upsert: true, new: true },
-        )
-        .exec();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.processedMessage.create({ data: { messageId: msg.messageId, type: msg.type } });
+        if (msg.type === 'project.published') {
+          const fields = {
+            eventId: String(d.eventId),
+            organizationId: d.organizationId ?? null,
+            title: String(d.title),
+            summary: d.summary ?? null,
+            category: String(d.category).toLowerCase(),
+            tags: Array.isArray(d.tags) ? d.tags.map((t: unknown) => String(t).toLowerCase()) : [],
+            coverImageUrl: d.coverImageUrl ?? null,
+            publishedAt: d.publishedAt ? new Date(d.publishedAt) : new Date(),
+          };
+          const projectId = String(d.projectId);
+          await tx.catalogProject.upsert({ where: { projectId }, create: { projectId, ...fields }, update: fields });
+        } else {
+          const status = msg.type === 'event.cancelled' ? 'cancelled' : msg.type === 'event.published' ? 'published' : (d.status ?? 'published');
+          const fields = { title: d.title ?? null, status, startsAt: dateOrNull(d.startsAt), endsAt: dateOrNull(d.endsAt) };
+          const eventId = String(d.eventId);
+          await tx.eventRef.upsert({ where: { eventId }, create: { eventId, ...fields }, update: fields });
+        }
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) return { duplicate: true };
+      throw err;
     }
     this.logger.log(`processed ${msg.type} (${msg.messageId})`);
     return { processed: true, type: msg.type };
   }
 
   async cancelledEventIds(): Promise<string[]> {
-    const rows = await this.events.find({ status: 'cancelled' }).lean().exec();
+    const rows = await this.prisma.eventRef.findMany({ where: { status: 'cancelled' }, select: { eventId: true } });
     return rows.map((r) => r.eventId);
   }
 }

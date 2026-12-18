@@ -1,9 +1,8 @@
 import { HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { isDuplicateKeyError } from '../../common/mongo-errors';
-import { Project, ProjectDocument, WebhookDelivery, WebhookDeliveryDocument } from '../schemas';
+import type { Prisma } from '../../generated/prisma/client';
+import { isUniqueViolation } from '../../common/prisma-errors';
+import { PrismaService } from '../../prisma/prisma.service';
 import { isValidGithubSignature, normalizeRepoUrl } from './github-signature';
 
 export interface WebhookHeaders {
@@ -24,6 +23,9 @@ interface PushPayload {
   head_commit?: { id?: string; message?: string; url?: string; timestamp?: string; author?: { name?: string; username?: string } } | null;
 }
 
+// How long a GitHub delivery id is remembered to ignore redeliveries (replaces MongoDB's TTL index).
+const DELIVERY_RETENTION_MS = 30 * 24 * 3600 * 1000;
+
 // REAL-TIME FEATURE (Webhooks): GitHub calls us the moment an exhibitor pushes code.
 // 1) verify the HMAC signature with the project's own secret  2) ignore redeliveries (idempotency)
 // 3) save the latest commit on the project  4) optionally ask the frontend to re-render the ISR page now.
@@ -34,8 +36,7 @@ export class GithubWebhookService {
   private readonly revalidateSecret: string;
 
   constructor(
-    @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
-    @InjectModel(WebhookDelivery.name) private readonly deliveries: Model<WebhookDeliveryDocument>,
+    private readonly prisma: PrismaService,
     config: ConfigService,
   ) {
     this.revalidateUrl = config.get<string>('FRONTEND_REVALIDATE_URL') ?? '';
@@ -43,7 +44,7 @@ export class GithubWebhookService {
   }
 
   async handle(projectId: string, headers: WebhookHeaders, rawBody: Buffer | undefined): Promise<WebhookResult> {
-    const project = await this.projects.findById(projectId).select('+webhookSecret').exec();
+    const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project || !project.webhookSecret) {
       throw new NotFoundException({ code: 'WEBHOOK_NOT_CONFIGURED', message: 'No webhook is configured for this project' });
     }
@@ -56,10 +57,14 @@ export class GithubWebhookService {
 
     // Idempotency: GitHub may deliver the same event twice (retries / "Redeliver" button).
     if (headers.deliveryId) {
+      // Opportunistic cleanup: rows older than the retention window are no longer needed.
+      await this.prisma.webhookDelivery.deleteMany({
+        where: { receivedAt: { lt: new Date(Date.now() - DELIVERY_RETENTION_MS) } },
+      });
       try {
-        await this.deliveries.create({ deliveryId: headers.deliveryId, projectId, event: headers.event });
+        await this.prisma.webhookDelivery.create({ data: { deliveryId: headers.deliveryId, projectId, event: headers.event } });
       } catch (err) {
-        if (isDuplicateKeyError(err)) return { status: HttpStatus.OK, body: { duplicate: true } };
+        if (isUniqueViolation(err)) return { status: HttpStatus.OK, body: { duplicate: true } };
         throw err;
       }
     }
@@ -73,22 +78,26 @@ export class GithubWebhookService {
     if (!commit) return { status: HttpStatus.ACCEPTED, body: { ignored: true, reason: 'push without commits (e.g. branch deleted)' } };
 
     const at = commit.timestamp ? new Date(commit.timestamp) : new Date();
-    project.set({
-      lastCommit: {
-        sha: commit.id?.slice(0, 7),
-        message: (commit.message ?? '').split('\n')[0].slice(0, 200),
-        author: commit.author?.name ?? commit.author?.username ?? 'unknown',
-        url: commit.url,
-        at,
-        branch: payload.ref?.replace('refs/heads/', ''),
+    const lastCommit = {
+      sha: commit.id?.slice(0, 7) ?? null,
+      message: (commit.message ?? '').split('\n')[0].slice(0, 200),
+      author: commit.author?.name ?? commit.author?.username ?? 'unknown',
+      url: commit.url ?? null,
+      at: at.toISOString(),
+      branch: payload.ref?.replace('refs/heads/', '') ?? null,
+    };
+    // Atomic increment: two pushes arriving together can never lose a count.
+    const updated = await this.prisma.project.update({
+      where: { id: projectId },
+      data: {
+        lastCommit: lastCommit as unknown as Prisma.InputJsonValue,
+        lastActivityAt: new Date(),
+        pushCount: { increment: 1 },
       },
-      lastActivityAt: new Date(),
-      pushCount: (project.pushCount ?? 0) + 1,
     });
-    await project.save();
-    this.logger.log(`push on project ${projectId}: ${project.lastCommit?.sha} "${project.lastCommit?.message}"`);
+    this.logger.log(`push on project ${projectId}: ${lastCommit.sha} "${lastCommit.message}"`);
     void this.revalidateProjectPage(projectId);
-    return { status: HttpStatus.OK, body: { updated: true, lastCommit: project.lastCommit } };
+    return { status: HttpStatus.OK, body: { updated: true, lastCommit: updated.lastCommit } };
   }
 
   /** On-demand ISR: tell Next.js to rebuild /projects/:id right now (best effort, never blocks GitHub). */

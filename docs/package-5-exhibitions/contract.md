@@ -1,7 +1,10 @@
 # Contract · Package 5 – Exhibitions (Mazen Waleed, 244737)
 
-Services: **exhibitor-service** (port 4009, `exhibitor_db`) · **recommendation-service** (port 4010, `recommendation_db`).
+Services: **exhibitor-service** (port 4009, PostgreSQL `exhibitor_db`) · **recommendation-service** (port 4010, PostgreSQL `recommendation_db`).
 Behind the API Gateway every path below is prefixed with `/api/v1`.
+
+IDs owned by Package 5 (project, category, exhibitor) are **PostgreSQL UUIDs** (e.g. `3f1c2b4a-9d8e-4a7b-8c6d-1e2f3a4b5c6d`).
+Event ids stay the opaque strings from Omar's event-service.
 
 ## 1. What I CALL — Omar's event-service (Package 2)
 `GET {EVENTS_SERVICE_URL}/events/:eventId` — called when an exhibitor submits a project (3-second timeout).
@@ -24,13 +27,14 @@ Event ids are **strings**: a 24-hex id or a readable id like `evt-deepminds-2026
 Topic exchange `orquestra.events`, durable queue `recommendation-service`, bindings:
 `project.published`, `event.published`, `event.updated`, `event.cancelled` (Omar's envelope, unchanged).
 `event.cancelled` hides that event's projects from all recommendations. Duplicate `messageId`s are ignored.
+The processed-message marker and the catalog write run in one PostgreSQL transaction.
 
 ## 3. What I PUBLISH (exhibitor-service)
 `project.published` — when an organizer publishes an approved project.
 ```json
 { "messageId": "6f1c…", "type": "project.published", "version": 1, "occurredAt": "2026-12-13T10:00:00.000Z",
   "producer": "exhibitor-service",
-  "data": { "projectId": "9c18e6e28debfafa465b6c01", "eventId": "evt-deepminds-2026", "organizationId": "org-msa",
+  "data": { "projectId": "c1f6a0a4-6f5e-4b6f-8d5e-2d4c7b8a9e01", "eventId": "evt-deepminds-2026", "organizationId": "org-msa",
             "title": "WattWise", "summary": "An AI energy coach…", "category": "sustainability",
             "tags": ["ai", "energy", "iot"], "coverImageUrl": null, "publishedAt": "2026-12-13T10:00:00.000Z" } }
 ```
@@ -41,11 +45,11 @@ Notifications (Package 7) may also bind `project.published`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/projects?eventId=&category=&tag=&q=&page=&limit=` | published projects (Omar's event page uses `?eventId=`) |
-| GET | `/projects/:id` | one published project |
+| GET | `/projects/:id` | one published project (UUID id) |
 | GET | `/categories?eventId=` | the event's project categories |
-| GET | `/exhibitors/:id` | an exhibitor's public profile |
+| GET | `/exhibitors/:id` | an exhibitor's public profile (UUID id) |
 | GET | `/recommendations/trending?eventId=` | most viewed / liked in the last 24 h |
-| GET | `/recommendations/similar/:projectId` | similar projects |
+| GET | `/recommendations/similar/:projectId` | similar projects (UUID projectId) |
 
 ## 5. Real-time: GitHub webhook (note for Karim)
 `POST /projects/:id/github-webhook` — public, called by GitHub. The body is verified with

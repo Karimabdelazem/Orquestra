@@ -16,7 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { EVENT_ID_PATTERN } from '../../common/pipes/parse-event-id.pipe';
-import { ProjectStatus } from '../schemas';
+import { ProjectStatus } from '../project-status';
 
 const lowerTags = ({ value }: { value: unknown }) =>
   Array.isArray(value) ? [...new Set(value.map((t) => String(t).trim().toLowerCase()).filter(Boolean))] : value;
@@ -74,7 +74,7 @@ export class ListProjectsQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) tag?: string;
   @ApiPropertyOptional({ description: 'Search in title, summary and tags' }) @IsOptional() @IsString() @MaxLength(80) q?: string;
   /** Accepted for compatibility; the public list only ever returns published projects. */
-  @ApiPropertyOptional({ enum: [ProjectStatus.Published] }) @IsOptional() @IsIn([ProjectStatus.Published]) status?: ProjectStatus.Published;
+  @ApiPropertyOptional({ enum: [ProjectStatus.Published] }) @IsOptional() @IsIn([ProjectStatus.Published]) status?: 'published';
 }
 
 export class ReviewQueueQueryDto {

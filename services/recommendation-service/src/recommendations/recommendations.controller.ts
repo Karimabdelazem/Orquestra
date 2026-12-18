@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { ParseUuidPipe } from '../common/pipes/parse-uuid.pipe';
 import { AuthUser } from '../common/roles';
 import { RecommendationsQueryDto, SimilarQueryDto } from './recommendations.dto';
 import { RecommendationsService } from './recommendations.service';
@@ -31,7 +31,7 @@ export class RecommendationsController {
   @Public()
   @Get('similar/:projectId')
   @ApiOperation({ summary: 'Projects similar to one project (same category / shared tags)' })
-  similar(@Param('projectId', ParseObjectIdPipe) projectId: string, @Query() q: SimilarQueryDto) {
+  similar(@Param('projectId', ParseUuidPipe) projectId: string, @Query() q: SimilarQueryDto) {
     return this.recs.similar(projectId, q.limit);
   }
 

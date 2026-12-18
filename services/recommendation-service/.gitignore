@@ -2,3 +2,5 @@ node_modules
 dist
 .env
 coverage
+# Prisma Client is generated from prisma/schema.prisma (npm run db:generate / postinstall).
+src/generated

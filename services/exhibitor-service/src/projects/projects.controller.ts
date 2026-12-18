@@ -5,7 +5,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { ParseUuidPipe } from '../common/pipes/parse-uuid.pipe';
 import { AuthUser, Role } from '../common/roles';
 import { CreateProjectDto, ListProjectsQueryDto, ReviewProjectDto, ReviewQueueQueryDto, UpdateProjectDto } from './dto/project.dto';
 import { ProjectsService } from './projects.service';
@@ -49,14 +49,14 @@ export class ProjectsController {
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'One project – public when published, otherwise only owner / organizers' })
-  findOne(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() user?: AuthUser) {
+  findOne(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user?: AuthUser) {
     return this.projects.findOne(id, user);
   }
 
   @Patch(':id')
   @Roles(Role.Exhibitor)
   @ApiOperation({ summary: 'Edit my project (only draft or rejected)' })
-  update(@Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdateProjectDto, @CurrentUser() user: AuthUser) {
+  update(@Param('id', ParseUuidPipe) id: string, @Body() dto: UpdateProjectDto, @CurrentUser() user: AuthUser) {
     return this.projects.update(id, dto, user);
   }
 
@@ -64,7 +64,7 @@ export class ProjectsController {
   @HttpCode(204)
   @Roles(Role.Exhibitor)
   @ApiOperation({ summary: 'Delete my draft' })
-  remove(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() user: AuthUser) {
+  remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.projects.remove(id, user);
   }
 
@@ -72,7 +72,7 @@ export class ProjectsController {
   @HttpCode(200)
   @Roles(Role.Exhibitor)
   @ApiOperation({ summary: "Submit for review – checks Omar's event is published" })
-  submit(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() user: AuthUser) {
+  submit(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.projects.submit(id, user);
   }
 
@@ -80,7 +80,7 @@ export class ProjectsController {
   @HttpCode(200)
   @Roles(Role.Organizer, Role.Admin)
   @ApiOperation({ summary: 'Approve or reject (a note is required when rejecting)' })
-  review(@Param('id', ParseObjectIdPipe) id: string, @Body() dto: ReviewProjectDto, @CurrentUser() user: AuthUser) {
+  review(@Param('id', ParseUuidPipe) id: string, @Body() dto: ReviewProjectDto, @CurrentUser() user: AuthUser) {
     return this.projects.review(id, dto, user);
   }
 
@@ -88,14 +88,14 @@ export class ProjectsController {
   @HttpCode(200)
   @Roles(Role.Organizer, Role.Admin)
   @ApiOperation({ summary: 'Publish an approved project → emits project.published' })
-  publish(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() user: AuthUser) {
+  publish(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.projects.publish(id, user);
   }
 
   @Get(':id/webhook-setup')
   @Roles(Role.Exhibitor)
   @ApiOperation({ summary: 'Payload URL + secret to paste into GitHub → Settings → Webhooks' })
-  webhookSetup(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() user: AuthUser) {
+  webhookSetup(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.projects.webhookSetup(id, user);
   }
 }

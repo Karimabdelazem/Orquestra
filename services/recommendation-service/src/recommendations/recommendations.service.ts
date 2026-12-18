@@ -1,10 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import type { CatalogProject, Prisma } from '../generated/prisma/client';
 import { CatalogService } from '../catalog/catalog.service';
-import { CatalogProject, CatalogProjectDocument } from '../catalog/schemas';
 import { InteractionsService } from '../interactions/interactions.service';
 import { InterestsService } from '../interests/interests.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { RecommendationScorer } from './recommendation-scorer';
 
 export interface RecommendationItem {
@@ -23,8 +22,7 @@ export interface RecommendationItem {
   liked?: boolean;
 }
 
-type Row = CatalogProject & { _id?: unknown };
-const toItem = (p: Row, score: number, reasons: string[], liked?: boolean): RecommendationItem => ({
+const toItem = (p: CatalogProject, score: number, reasons: string[], liked?: boolean): RecommendationItem => ({
   project: {
     id: p.projectId,
     eventId: p.eventId,
@@ -47,19 +45,20 @@ export class RecommendationsService {
   private readonly scorer = new RecommendationScorer();
 
   constructor(
-    @InjectModel(CatalogProject.name) private readonly catalog: Model<CatalogProjectDocument>,
+    private readonly prisma: PrismaService,
     private readonly catalogService: CatalogService,
     private readonly interests: InterestsService,
     private readonly interactions: InteractionsService,
   ) {}
 
   /** Projects shown to users: optionally one event, never projects of cancelled events. */
-  private async candidates(eventId?: string): Promise<Row[]> {
+  private async candidates(eventId?: string): Promise<CatalogProject[]> {
     const cancelled = await this.catalogService.cancelledEventIds();
-    const filter: Record<string, unknown> = {};
-    if (eventId) filter.eventId = eventId;
-    if (cancelled.length) filter.eventId = eventId ? (cancelled.includes(eventId) ? '__none__' : eventId) : { $nin: cancelled };
-    return this.catalog.find(filter).lean().exec();
+    if (eventId && cancelled.includes(eventId)) return [];
+    const where: Prisma.CatalogProjectWhereInput = {};
+    if (eventId) where.eventId = eventId;
+    else if (cancelled.length) where.eventId = { notIn: cancelled };
+    return this.prisma.catalogProject.findMany({ where });
   }
 
   /** "For you": personal list. Without interests yet → trending, so the page is never empty. */
@@ -84,7 +83,7 @@ export class RecommendationsService {
   }
 
   async similar(projectId: string, limit: number) {
-    const base = await this.catalog.findOne({ projectId }).lean().exec();
+    const base = await this.prisma.catalogProject.findUnique({ where: { projectId } });
     if (!base) throw new NotFoundException({ code: 'PROJECT_NOT_IN_CATALOG', message: `Project ${projectId} is not published (yet)` });
     const rows = await this.candidates(base.eventId);
     return rows
@@ -110,6 +109,6 @@ export class RecommendationsService {
   }
 
   async catalogInfo() {
-    return { projects: await this.catalog.countDocuments({}).exec(), cancelledEvents: (await this.catalogService.cancelledEventIds()).length };
+    return { projects: await this.prisma.catalogProject.count(), cancelledEvents: (await this.catalogService.cancelledEventIds()).length };
   }
 }

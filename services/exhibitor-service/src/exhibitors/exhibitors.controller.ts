@@ -5,7 +5,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { ParseUuidPipe } from '../common/pipes/parse-uuid.pipe';
 import { AuthUser, Role } from '../common/roles';
 import { UpsertExhibitorDto } from './dto/exhibitor.dto';
 import { ExhibitorsService } from './exhibitors.service';
@@ -31,7 +31,7 @@ export class ExhibitorsController {
 
   @Public()
   @Get(':id')
-  findOne(@Param('id', ParseObjectIdPipe) id: string) {
+  findOne(@Param('id', ParseUuidPipe) id: string) {
     return this.exhibitors.findOne(id);
   }
 }

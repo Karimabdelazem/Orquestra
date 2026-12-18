@@ -1,13 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import type { Exhibitor, Prisma } from '../generated/prisma/client';
 import { AuthUser } from '../common/roles';
+import { PrismaService } from '../prisma/prisma.service';
 import { UpsertExhibitorDto } from './dto/exhibitor.dto';
-import { Exhibitor, ExhibitorDocument } from './exhibitor.schema';
 
-type Stored = Exhibitor & { _id: unknown };
-const toResponse = (e: Stored) => ({
-  id: String(e._id),
+const toResponse = (e: Exhibitor) => ({
+  id: e.id,
   userId: e.userId,
   displayName: e.displayName,
   bio: e.bio ?? null,
@@ -18,28 +16,41 @@ const toResponse = (e: Stored) => ({
 
 @Injectable()
 export class ExhibitorsService {
-  constructor(@InjectModel(Exhibitor.name) private readonly exhibitors: Model<ExhibitorDocument>) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async upsertMine(dto: UpsertExhibitorDto, user: AuthUser) {
-    const doc = await this.exhibitors
-      .findOneAndUpdate(
-        { userId: user.sub },
-        { $set: { ...dto, organizationId: user.organizationId } },
-        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
-      )
-      .lean()
-      .exec();
-    return toResponse(doc as Stored);
+    // Only overwrite the fields the client sent, so a partial PUT keeps the rest of the profile.
+    const update: Prisma.ExhibitorUpdateInput = { displayName: dto.displayName };
+    if (dto.bio !== undefined) update.bio = dto.bio;
+    if (dto.website !== undefined) update.website = dto.website;
+    if (dto.logoUrl !== undefined) update.logoUrl = dto.logoUrl;
+    if (dto.contactEmail !== undefined) update.contactEmail = dto.contactEmail;
+    if (user.organizationId !== undefined) update.organizationId = user.organizationId;
+
+    const doc = await this.prisma.exhibitor.upsert({
+      where: { userId: user.sub },
+      update,
+      create: {
+        userId: user.sub,
+        organizationId: user.organizationId ?? null,
+        displayName: dto.displayName,
+        bio: dto.bio ?? null,
+        website: dto.website ?? null,
+        logoUrl: dto.logoUrl ?? null,
+        contactEmail: dto.contactEmail ?? null,
+      },
+    });
+    return toResponse(doc);
   }
 
   async getMine(user: AuthUser) {
-    const doc = await this.exhibitors.findOne({ userId: user.sub }).lean().exec();
+    const doc = await this.prisma.exhibitor.findUnique({ where: { userId: user.sub } });
     if (!doc) throw new NotFoundException({ code: 'EXHIBITOR_PROFILE_MISSING', message: 'Create your exhibitor profile first' });
     return toResponse(doc);
   }
 
   async findOne(id: string) {
-    const doc = await this.exhibitors.findById(id).lean().exec();
+    const doc = await this.prisma.exhibitor.findUnique({ where: { id } });
     if (!doc) throw new NotFoundException({ code: 'EXHIBITOR_NOT_FOUND', message: `Exhibitor ${id} not found` });
     return toResponse(doc);
   }

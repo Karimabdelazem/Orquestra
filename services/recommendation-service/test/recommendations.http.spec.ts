@@ -2,7 +2,7 @@ import request from 'supertest';
 import { boot, eventMessage, INTERNAL_KEY, projectMessage } from './support/boot';
 
 const EVENT = 'evt-deepminds-2026';
-const id = (n: number) => `aaaaaaaaaaaaaaaaaaaaaa${String(n).padStart(2, '0')}`;
+const id = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaa${String(n).padStart(3, '0')}`;
 const fresh = new Date().toISOString();
 const old = '2026-01-01T00:00:00.000Z';
 

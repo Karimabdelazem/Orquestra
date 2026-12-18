@@ -1,29 +1,27 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomBytes } from 'crypto';
-import { FilterQuery, Model } from 'mongoose';
+import type { Prisma } from '../generated/prisma/client';
 import { AuthUser } from '../common/roles';
 import { slugify } from '../common/slug';
 import { CategoriesService } from '../categories/categories.service';
 import { EventsClient } from '../events-client/events.client';
 import { EventsPublisher, ProjectPublishedData } from '../messaging/events.publisher';
+import { PrismaService } from '../prisma/prisma.service';
 import { CreateProjectDto, ListProjectsQueryDto, ReviewProjectDto, ReviewQueueQueryDto, UpdateProjectDto } from './dto/project.dto';
 import { toProjectResponse, ProjectResponse } from './project.mapper';
 import { assertCanManage, assertEditable, assertTransition, canView, isAdmin, isOwner } from './project-rules';
-import { Project, ProjectDocument, ProjectStatus } from './schemas';
+import { ProjectStatus } from './project-status';
 
 const notFound = (id: string) => new NotFoundException({ code: 'PROJECT_NOT_FOUND', message: `Project ${id} not found` });
-const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // SERVICE: all project business logic. Controllers stay thin.
 @Injectable()
 export class ProjectsService {
-  private readonly logger = new Logger('ProjectsService');
   private readonly publicBaseUrl: string;
 
   constructor(
-    @InjectModel(Project.name) private readonly projects: Model<ProjectDocument>,
+    private readonly prisma: PrismaService,
     private readonly categories: CategoriesService,
     private readonly events: EventsClient,
     private readonly publisher: EventsPublisher,
@@ -36,29 +34,49 @@ export class ProjectsService {
   async create(dto: CreateProjectDto, user: AuthUser): Promise<ProjectResponse> {
     const category = slugify(dto.category);
     await this.categories.assertCategoryAllowed(dto.eventId, category);
-    const created = await this.projects.create({
-      ...dto,
-      category,
-      ownerId: user.sub,
-      status: ProjectStatus.Draft,
-      webhookSecret: dto.githubRepoUrl ? newSecret() : undefined,
+    const created = await this.prisma.project.create({
+      data: {
+        eventId: dto.eventId,
+        ownerId: user.sub,
+        title: dto.title,
+        summary: dto.summary,
+        description: dto.description ?? null,
+        category,
+        tags: dto.tags ?? [],
+        teamMembers: (dto.teamMembers ?? []) as unknown as Prisma.InputJsonValue,
+        githubRepoUrl: dto.githubRepoUrl ?? null,
+        demoUrl: dto.demoUrl ?? null,
+        coverImageUrl: dto.coverImageUrl ?? null,
+        status: ProjectStatus.Draft,
+        webhookSecret: dto.githubRepoUrl ? newSecret() : null,
+      },
     });
-    return toProjectResponse(created.toObject());
+    return toProjectResponse(created);
   }
 
   /** Public catalog: published projects only. */
   async findPublished(query: ListProjectsQueryDto) {
-    const filter: FilterQuery<ProjectDocument> = { status: ProjectStatus.Published };
-    if (query.eventId) filter.eventId = query.eventId;
-    if (query.category) filter.category = slugify(query.category);
-    if (query.tag) filter.tags = query.tag.toLowerCase();
+    const where: Prisma.ProjectWhereInput = { status: ProjectStatus.Published };
+    if (query.eventId) where.eventId = query.eventId;
+    if (query.category) where.category = slugify(query.category);
+    if (query.tag) where.tags = { has: query.tag.toLowerCase() };
     if (query.q) {
-      const rx = new RegExp(escapeRegex(query.q), 'i');
-      filter.$or = [{ title: rx }, { summary: rx }, { tags: rx }];
+      // Case-insensitive substring on title/summary + exact tag match. PostgreSQL ILIKE handles escaping.
+      const q = query.q;
+      where.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { summary: { contains: q, mode: 'insensitive' } },
+        { tags: { has: q.toLowerCase() } },
+      ];
     }
     const [rows, total] = await Promise.all([
-      this.projects.find(filter).sort({ publishedAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean().exec(),
-      this.projects.countDocuments(filter).exec(),
+      this.prisma.project.findMany({
+        where,
+        orderBy: { publishedAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.project.count({ where }),
     ]);
     return {
       data: rows.map((p) => toProjectResponse(p)),
@@ -67,20 +85,20 @@ export class ProjectsService {
   }
 
   async findMine(user: AuthUser): Promise<ProjectResponse[]> {
-    const rows = await this.projects.find({ ownerId: user.sub }).sort({ updatedAt: -1 }).lean().exec();
+    const rows = await this.prisma.project.findMany({ where: { ownerId: user.sub }, orderBy: { updatedAt: 'desc' } });
     return rows.map((p) => toProjectResponse(p));
   }
 
   async reviewQueue(query: ReviewQueueQueryDto, user: AuthUser): Promise<ProjectResponse[]> {
-    const filter: FilterQuery<ProjectDocument> = { status: query.status };
-    if (query.eventId) filter.eventId = query.eventId;
-    if (!isAdmin(user)) filter.organizationId = user.organizationId ?? '__none__';
-    const rows = await this.projects.find(filter).sort({ submittedAt: 1 }).lean().exec();
+    const where: Prisma.ProjectWhereInput = { status: query.status };
+    if (query.eventId) where.eventId = query.eventId;
+    if (!isAdmin(user)) where.organizationId = user.organizationId ?? '__none__';
+    const rows = await this.prisma.project.findMany({ where, orderBy: { submittedAt: 'asc' } });
     return rows.map((p) => toProjectResponse(p));
   }
 
   async findOne(id: string, user?: AuthUser): Promise<ProjectResponse> {
-    const project = await this.projects.findById(id).lean().exec();
+    const project = await this.prisma.project.findUnique({ where: { id } });
     // A project that is not visible to this user is reported as "not found" (does not leak drafts).
     if (!project || !canView(user, project)) throw notFound(id);
     return toProjectResponse(project);
@@ -89,15 +107,22 @@ export class ProjectsService {
   async update(id: string, dto: UpdateProjectDto, user: AuthUser): Promise<ProjectResponse> {
     const project = await this.getOwned(id, user);
     assertEditable(project.status);
-    const changes: Partial<Project> = { ...dto };
-    if (dto.category) {
-      changes.category = slugify(dto.category);
-      await this.categories.assertCategoryAllowed(project.eventId, changes.category);
+    const data: Prisma.ProjectUpdateInput = {};
+    if (dto.title !== undefined) data.title = dto.title;
+    if (dto.summary !== undefined) data.summary = dto.summary;
+    if (dto.description !== undefined) data.description = dto.description;
+    if (dto.tags !== undefined) data.tags = dto.tags;
+    if (dto.teamMembers !== undefined) data.teamMembers = dto.teamMembers as unknown as Prisma.InputJsonValue;
+    if (dto.githubRepoUrl !== undefined) data.githubRepoUrl = dto.githubRepoUrl;
+    if (dto.demoUrl !== undefined) data.demoUrl = dto.demoUrl;
+    if (dto.coverImageUrl !== undefined) data.coverImageUrl = dto.coverImageUrl;
+    if (dto.category !== undefined) {
+      data.category = slugify(dto.category);
+      await this.categories.assertCategoryAllowed(project.eventId, data.category);
     }
-    if (dto.githubRepoUrl && !project.webhookSecret) changes.webhookSecret = newSecret();
-    project.set(changes);
-    await project.save();
-    return toProjectResponse(project.toObject());
+    if (dto.githubRepoUrl && !project.webhookSecret) data.webhookSecret = newSecret();
+    const updated = await this.prisma.project.update({ where: { id }, data });
+    return toProjectResponse(updated);
   }
 
   /** Owner sends the project for review. INTEGRATION: the event must exist and be published (Omar's service). */
@@ -105,14 +130,16 @@ export class ProjectsService {
     const project = await this.getOwned(id, user);
     assertTransition(project.status, ProjectStatus.Submitted);
     const event = await this.events.requirePublishedEvent(project.eventId);
-    project.set({
-      status: ProjectStatus.Submitted,
-      organizationId: event.organizationId,
-      submittedAt: new Date(),
-      reviewNote: undefined,
+    const updated = await this.prisma.project.update({
+      where: { id },
+      data: {
+        status: ProjectStatus.Submitted,
+        organizationId: event.organizationId,
+        submittedAt: new Date(),
+        reviewNote: null,
+      },
     });
-    await project.save();
-    return toProjectResponse(project.toObject());
+    return toProjectResponse(updated);
   }
 
   async review(id: string, dto: ReviewProjectDto, user: AuthUser): Promise<ProjectResponse> {
@@ -123,9 +150,11 @@ export class ProjectsService {
     if (to === ProjectStatus.Rejected && !dto.note) {
       throw new ConflictException({ code: 'REVIEW_NOTE_REQUIRED', message: 'Please give the exhibitor a note when rejecting' });
     }
-    project.set({ status: to, reviewNote: dto.note, reviewedBy: user.sub });
-    await project.save();
-    return toProjectResponse(project.toObject());
+    const updated = await this.prisma.project.update({
+      where: { id },
+      data: { status: to, reviewNote: dto.note ?? null, reviewedBy: user.sub },
+    });
+    return toProjectResponse(updated);
   }
 
   /** Organizer makes an approved project public → emits project.published for recommendations & notifications. */
@@ -133,9 +162,11 @@ export class ProjectsService {
     const project = await this.getOrThrow(id);
     assertCanManage(user, project);
     assertTransition(project.status, ProjectStatus.Published);
-    project.set({ status: ProjectStatus.Published, publishedAt: new Date() });
-    await project.save();
-    const res = toProjectResponse(project.toObject());
+    const updated = await this.prisma.project.update({
+      where: { id },
+      data: { status: ProjectStatus.Published, publishedAt: new Date() },
+    });
+    const res = toProjectResponse(updated);
     await this.publisher.publish<ProjectPublishedData>('project.published', {
       projectId: res.id,
       eventId: res.eventId,
@@ -155,24 +186,25 @@ export class ProjectsService {
     if (project.status !== ProjectStatus.Draft) {
       throw new ConflictException({ code: 'PROJECT_NOT_DRAFT', message: 'Only draft projects can be deleted' });
     }
-    await project.deleteOne();
+    await this.prisma.project.delete({ where: { id } });
   }
 
   /** What the owner pastes into GitHub → Settings → Webhooks → Add webhook. */
   async webhookSetup(id: string, user: AuthUser) {
-    const project = await this.projects.findById(id).select('+webhookSecret').exec();
-    if (!project || !isOwner(user, project)) throw notFound(id);
+    const project = await this.getOrThrow(id);
+    if (!isOwner(user, project)) throw notFound(id);
     if (!project.githubRepoUrl) {
       throw new ConflictException({ code: 'NO_GITHUB_REPO', message: 'Add a githubRepoUrl to the project first' });
     }
-    if (!project.webhookSecret) {
-      project.webhookSecret = newSecret();
-      await project.save();
+    let secret = project.webhookSecret;
+    if (!secret) {
+      secret = newSecret();
+      await this.prisma.project.update({ where: { id }, data: { webhookSecret: secret } });
     }
     return {
       payloadUrl: `${this.publicBaseUrl}/projects/${project.id}/github-webhook`,
       contentType: 'application/json',
-      secret: project.webhookSecret,
+      secret,
       events: ['push'],
       githubSettingsUrl: `${project.githubRepoUrl.replace(/\/+$/, '')}/settings/hooks/new`,
       steps: [
@@ -183,13 +215,13 @@ export class ProjectsService {
     };
   }
 
-  private async getOrThrow(id: string): Promise<ProjectDocument> {
-    const project = await this.projects.findById(id).exec();
+  private async getOrThrow(id: string) {
+    const project = await this.prisma.project.findUnique({ where: { id } });
     if (!project) throw notFound(id);
     return project;
   }
 
-  private async getOwned(id: string, user: AuthUser): Promise<ProjectDocument> {
+  private async getOwned(id: string, user: AuthUser) {
     const project = await this.getOrThrow(id);
     if (!isOwner(user, project)) {
       throw new ForbiddenException({ code: 'NOT_PROJECT_OWNER', message: 'Only the exhibitor who created this project can do this' });

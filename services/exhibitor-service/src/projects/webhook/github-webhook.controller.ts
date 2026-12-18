@@ -2,7 +2,7 @@ import { Controller, Headers, Param, Post, RawBodyRequest, Req, Res } from '@nes
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
-import { ParseObjectIdPipe } from '../../common/pipes/parse-object-id.pipe';
+import { ParseUuidPipe } from '../../common/pipes/parse-uuid.pipe';
 import { GithubWebhookService } from './github-webhook.service';
 
 // CONTROLLER for the incoming GitHub webhook. No JWT: GitHub proves who it is with the HMAC signature.
@@ -18,7 +18,7 @@ export class GithubWebhookController {
   @ApiHeader({ name: 'X-GitHub-Delivery', required: false })
   @ApiHeader({ name: 'X-Hub-Signature-256', required: true })
   async receive(
-    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('id', ParseUuidPipe) id: string,
     @Headers('x-github-event') event: string | undefined,
     @Headers('x-github-delivery') deliveryId: string | undefined,
     @Headers('x-hub-signature-256') signature: string | undefined,

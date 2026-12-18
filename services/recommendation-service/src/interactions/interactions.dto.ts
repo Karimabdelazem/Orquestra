@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, Matches } from 'class-validator';
+import { IsIn, IsUUID } from 'class-validator';
 
 export class CreateInteractionDto {
-  @ApiProperty({ example: '9c18e6e28debfafa465b6c01' }) @Matches(/^[a-f\d]{24}$/i, { message: 'projectId must be a project id' }) projectId: string;
+  @ApiProperty({ example: '3f1c2b4a-9d8e-4a7b-8c6d-1e2f3a4b5c6d' }) @IsUUID('all', { message: 'projectId must be a project id' }) projectId: string;
   @ApiProperty({ enum: ['view', 'like', 'unlike'] }) @IsIn(['view', 'like', 'unlike']) type: 'view' | 'like' | 'unlike';
 }

@@ -32,5 +32,5 @@ Error checks: POST /projects with `"eventId": "bad id!"` → 400 · submit a pro
 { "categories": ["ai", "health"], "tags": ["accessibility", "computer-vision"] }
 ```
 3. **GET /recommendations?eventId=evt-deepminds-2026** → `mode: "personal"`, each item has `score` + `reasons`
-4. **POST /recommendations/interactions** (visitor) → `{ "projectId": "9c18e6e28debfafa465b6c01", "type": "like" }`
-5. **GET /recommendations/trending?eventId=evt-deepminds-2026** · **GET /recommendations/similar/9c18e6e28debfafa465b6c01**
+4. **POST /recommendations/interactions** (visitor) → `{ "projectId": "d0d2631c-93f5-4ea8-8c2c-0b81228cdc24", "type": "like" }` (WattWise's seeded UUID; any project id from `GET /projects` works)
+5. **GET /recommendations/trending?eventId=evt-deepminds-2026** · **GET /recommendations/similar/d0d2631c-93f5-4ea8-8c2c-0b81228cdc24**

@@ -10,7 +10,11 @@ export async function POST(req: Request) {
   }
   const body = (await req.json().catch(() => ({}))) as { paths?: unknown };
   const paths = Array.isArray(body.paths)
-    ? body.paths.filter((p): p is string => typeof p === 'string' && /^\/projects(\/[a-f0-9]{24})?$/.test(p))
+    ? body.paths.filter(
+        (p): p is string =>
+          typeof p === 'string' &&
+          /^\/projects(\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-f0-9]{24}))?$/i.test(p),
+      )
     : [];
   paths.forEach((p) => revalidatePath(p));
   return NextResponse.json({ revalidated: paths, at: new Date().toISOString() });

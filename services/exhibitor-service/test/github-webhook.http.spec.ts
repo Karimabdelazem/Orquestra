@@ -96,6 +96,6 @@ describe('REAL-TIME: GitHub webhook (HTTP, real AppModule)', () => {
   });
 
   it('unknown project → 404', async () => {
-    await send('push', pushPayload(), { id: '0123456789abcdef01234567' }).expect(404);
+    await send('push', pushPayload(), { id: '00000000-0000-4000-8000-000000000000' }).expect(404);
   });
 });

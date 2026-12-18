@@ -3,6 +3,7 @@
     "module": "commonjs",
     "target": "ES2022",
     "strict": true,
+    "isolatedModules": true,
     "strictPropertyInitialization": false,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,

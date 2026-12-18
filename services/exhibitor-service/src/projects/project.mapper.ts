@@ -1,4 +1,5 @@
-import { Project } from './schemas';
+import type { Project } from '../generated/prisma/client';
+import type { LastCommit } from './project-status';
 
 export interface ProjectResponse {
   id: string;
@@ -18,7 +19,7 @@ export interface ProjectResponse {
   reviewNote: string | null;
   submittedAt: Date | null;
   publishedAt: Date | null;
-  lastCommit: Project['lastCommit'] | null;
+  lastCommit: LastCommit | null;
   lastActivityAt: Date | null;
   pushCount: number;
   webhookConnected: boolean;
@@ -26,12 +27,36 @@ export interface ProjectResponse {
   updatedAt: Date | null;
 }
 
-type Stored = Project & { _id: unknown };
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** teamMembers is stored as JSONB: keep only entries that still look like { name, role? }. */
+function toTeamMembers(value: unknown): { name: string; role?: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).map((m) => ({
+    name: String(m.name ?? ''),
+    ...(m.role ? { role: String(m.role) } : {}),
+  }));
+}
+
+/** lastCommit is stored as JSONB with an ISO timestamp; an entry without "at" is treated as empty. */
+function toLastCommit(value: unknown): LastCommit | null {
+  if (!isRecord(value) || !value.at) return null;
+  const pick = (key: string) => (value[key] === undefined || value[key] === null ? undefined : String(value[key]));
+  return {
+    ...(pick('sha') !== undefined ? { sha: pick('sha') } : {}),
+    ...(pick('message') !== undefined ? { message: pick('message') } : {}),
+    ...(pick('author') !== undefined ? { author: pick('author') } : {}),
+    ...(pick('url') !== undefined ? { url: pick('url') } : {}),
+    at: String(value.at),
+    ...(pick('branch') !== undefined ? { branch: pick('branch') } : {}),
+  };
+}
 
 /** The API shape. The webhook secret is NEVER included here. */
-export function toProjectResponse(p: Stored): ProjectResponse {
+export function toProjectResponse(p: Project): ProjectResponse {
   return {
-    id: String(p._id),
+    id: p.id,
     eventId: p.eventId,
     organizationId: p.organizationId ?? null,
     ownerId: p.ownerId,
@@ -40,7 +65,7 @@ export function toProjectResponse(p: Stored): ProjectResponse {
     description: p.description ?? null,
     category: p.category,
     tags: p.tags ?? [],
-    teamMembers: (p.teamMembers ?? []).map((m) => ({ name: m.name, ...(m.role ? { role: m.role } : {}) })),
+    teamMembers: toTeamMembers(p.teamMembers),
     githubRepoUrl: p.githubRepoUrl ?? null,
     demoUrl: p.demoUrl ?? null,
     coverImageUrl: p.coverImageUrl ?? null,
@@ -48,7 +73,7 @@ export function toProjectResponse(p: Stored): ProjectResponse {
     reviewNote: p.reviewNote ?? null,
     submittedAt: p.submittedAt ?? null,
     publishedAt: p.publishedAt ?? null,
-    lastCommit: p.lastCommit?.at ? p.lastCommit : null,
+    lastCommit: toLastCommit(p.lastCommit),
     lastActivityAt: p.lastActivityAt ?? null,
     pushCount: p.pushCount ?? 0,
     webhookConnected: (p.pushCount ?? 0) > 0,

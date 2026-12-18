@@ -1,17 +1,23 @@
-// Demo data for exhibitor_db. Safe to run many times (fixed ids + upsert).
-// Usage: npm run seed      (reads MONGODB_URI / MONGODB_DB_NAME from .env)
+// Demo data for exhibitor_db (PostgreSQL). Safe to run many times (fixed UUIDs + upsert).
+// Usage: npm run seed      (reads DATABASE_URL from .env)
 // Matches Omar's seed: event "evt-deepminds-2026" of organization "org-msa".
+import { PrismaPg } from '@prisma/adapter-pg';
 import { createHash } from 'crypto';
 import { existsSync } from 'fs';
-import mongoose from 'mongoose';
-import { CategorySchema } from '../src/categories/category.schema';
-import { ExhibitorSchema } from '../src/exhibitors/exhibitor.schema';
-import { ProjectSchema, ProjectStatus } from '../src/projects/schemas';
+import type { Prisma } from '../src/generated/prisma/client';
+import { PrismaClient } from '../src/generated/prisma/client';
+import { ProjectStatus } from '../src/projects/project-status';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const EVENT = 'evt-deepminds-2026';
 const ORG = 'org-msa';
-const id = (key: string) => createHash('md5').update(key).digest('hex').slice(0, 24);
+
+/** Deterministic UUID from a readable key, so both seeds (exhibitor + recommendation) agree on project ids. */
+export const uuidFor = (key: string): string => {
+  const h = createHash('sha1').update(key).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const projectId = (title: string) => uuidFor(`project:${title}`);
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
 
 export const CATEGORIES = [
@@ -46,61 +52,77 @@ export const PROJECTS: P[] = [
 ];
 
 async function main() {
-  const uri = process.env.MONGODB_URI;
-  if (!uri) throw new Error('MONGODB_URI is missing – create .env from .env.example first');
-  await mongoose.connect(uri, { dbName: process.env.MONGODB_DB_NAME ?? 'exhibitor_db' });
-  const Category = mongoose.model('Category', CategorySchema);
-  const Project = mongoose.model('Project', ProjectSchema);
-  const Exhibitor = mongoose.model('Exhibitor', ExhibitorSchema);
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL is missing – create .env from .env.example first');
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  try {
+    for (const c of CATEGORIES) {
+      const slug = c.name.toLowerCase();
+      await prisma.category.upsert({
+        where: { eventId_slug: { eventId: EVENT, slug } },
+        update: { name: c.name, description: c.description },
+        create: { eventId: EVENT, slug, name: c.name, description: c.description },
+      });
+    }
+    console.log(`✓ ${CATEGORIES.length} categories for ${EVENT}`);
 
-  for (const c of CATEGORIES) {
-    const slug = c.name.toLowerCase();
-    await Category.updateOne({ eventId: EVENT, slug }, { $set: { ...c, eventId: EVENT, slug } }, { upsert: true });
-  }
-  console.log(`✓ ${CATEGORIES.length} categories for ${EVENT}`);
-
-  await Exhibitor.updateOne(
-    { userId: 'test-exhibitor-1' },
-    { $set: { userId: 'test-exhibitor-1', organizationId: ORG, displayName: 'Team WattWise', bio: 'Final-year Software Engineering students at MSA University.', contactEmail: 'wattwise@orquestra.test' } },
-    { upsert: true },
-  );
-
-  for (const [i, p] of PROJECTS.entries()) {
-    const status = p.status ?? ProjectStatus.Published;
-    const published = status === ProjectStatus.Published;
-    await Project.updateOne(
-      { _id: id(`project:${p.title}`) },
-      {
-        $set: {
-          eventId: EVENT,
-          organizationId: status === ProjectStatus.Draft ? undefined : ORG,
-          ownerId: p.owner ?? `seed-exhibitor-${i + 1}`,
-          title: p.title,
-          summary: p.summary,
-          description: `${p.summary} Built by ${p.team.join(', ')} for Deep Minds 2026.`,
-          category: p.category,
-          tags: p.tags,
-          teamMembers: p.team.map((name) => ({ name })),
-          githubRepoUrl: p.github,
-          status,
-          submittedAt: status === ProjectStatus.Draft ? undefined : daysAgo((p.days ?? 1) + 2),
-          publishedAt: published ? daysAgo(p.days ?? 1) : undefined,
-          pushCount: 0,
-        },
-        $setOnInsert: p.github ? { webhookSecret: createHash('sha256').update(`secret:${p.title}`).digest('hex').slice(0, 48) } : {},
+    await prisma.exhibitor.upsert({
+      where: { userId: 'test-exhibitor-1' },
+      update: {
+        organizationId: ORG,
+        displayName: 'Team WattWise',
+        bio: 'Final-year Software Engineering students at MSA University.',
+        contactEmail: 'wattwise@orquestra.test',
       },
-      { upsert: true },
-    );
-    console.log(`✓ ${status.padEnd(9)} ${id(`project:${p.title}`)}  ${p.title}`);
+      create: {
+        userId: 'test-exhibitor-1',
+        organizationId: ORG,
+        displayName: 'Team WattWise',
+        bio: 'Final-year Software Engineering students at MSA University.',
+        contactEmail: 'wattwise@orquestra.test',
+      },
+    });
+
+    for (const [i, p] of PROJECTS.entries()) {
+      const id = projectId(p.title);
+      const status = p.status ?? ProjectStatus.Published;
+      const published = status === ProjectStatus.Published;
+      const fields = {
+        eventId: EVENT,
+        organizationId: status === ProjectStatus.Draft ? null : ORG,
+        ownerId: p.owner ?? `seed-exhibitor-${i + 1}`,
+        title: p.title,
+        summary: p.summary,
+        description: `${p.summary} Built by ${p.team.join(', ')} for Deep Minds 2026.`,
+        category: p.category,
+        tags: p.tags,
+        teamMembers: p.team.map((name) => ({ name })) as unknown as Prisma.InputJsonValue,
+        githubRepoUrl: p.github ?? null,
+        status,
+        submittedAt: status === ProjectStatus.Draft ? null : daysAgo((p.days ?? 1) + 2),
+        publishedAt: published ? daysAgo(p.days ?? 1) : null,
+        pushCount: 0,
+      };
+      await prisma.project.upsert({
+        where: { id },
+        update: fields,
+        create: {
+          id,
+          ...fields,
+          webhookSecret: p.github ? createHash('sha256').update(`secret:${p.title}`).digest('hex').slice(0, 48) : null,
+        },
+      });
+      console.log(`✓ ${status.padEnd(9)} ${id}  ${p.title}`);
+    }
+    console.log('\nDone. Next: npm run start:dev → http://localhost:4009/docs');
+  } finally {
+    await prisma.$disconnect();
   }
-  console.log('\nDone. Next: npm run start:dev → http://localhost:4009/docs');
-  await mongoose.disconnect();
 }
 
 if (require.main === module) {
-  main().catch(async (e) => {
+  main().catch((e) => {
     console.error('Seed failed:', e.message);
-    await mongoose.disconnect();
     process.exit(1);
   });
 }

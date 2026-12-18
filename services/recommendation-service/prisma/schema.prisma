@@ -1,0 +1,89 @@
+// Orquestra · Package 5 – Exhibitions · recommendation-service
+// Service-owned PostgreSQL database (recommendation_db). Never reads exhibitor_db or any other service DB:
+// it keeps its own read-model copies, filled from messages (project.published, event.*).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InteractionType {
+  view
+  like
+}
+
+/// Local copy of a published project (owned by exhibitor-service).
+model CatalogProject {
+  projectId      String   @id @map("project_id")
+  eventId        String   @map("event_id")
+  organizationId String?  @map("organization_id")
+  title          String
+  summary        String?
+  category       String
+  tags           String[] @default([])
+  coverImageUrl  String?  @map("cover_image_url")
+  publishedAt    DateTime @map("published_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([eventId])
+  @@index([category])
+  @@map("project_catalog")
+}
+
+/// Local copy of an event's status (owned by Omar's event-service).
+model EventRef {
+  eventId   String    @id @map("event_id")
+  title     String?
+  status    String // published | cancelled | completed ...
+  startsAt  DateTime? @map("starts_at") @db.Timestamptz(3)
+  endsAt    DateTime? @map("ends_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("event_refs")
+}
+
+/// What a visitor told us they like.
+model InterestProfile {
+  userId     String   @id @map("user_id")
+  categories String[] @default([])
+  tags       String[] @default([])
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("interest_profiles")
+}
+
+/// Views and likes. A view is stored at most once per user/project/hour (bucket),
+/// so refreshing a page cannot inflate "trending".
+model Interaction {
+  id        String          @id @default(uuid()) @db.Uuid
+  userId    String          @map("user_id")
+  projectId String          @map("project_id")
+  type      InteractionType
+  bucket    String // "2026-12-13T10" for views, "like" for likes
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, projectId, type, bucket])
+  @@index([projectId])
+  @@index([createdAt])
+  @@map("interactions")
+}
+
+/// One row per handled message id → the same message delivered twice is processed once (idempotency).
+/// Written in the SAME transaction as the catalog/event upsert, so a failed apply never "eats" a message.
+model ProcessedMessage {
+  messageId   String   @id @map("message_id")
+  type        String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(3)
+
+  @@index([processedAt])
+  @@map("processed_messages")
+}
