@@ -34,7 +34,7 @@ Browser requests go through the loopback gateway on port 4000 under `/api/v1`. A
 |---|---|---|---|
 | registration-service | 4005 | GET and POST /registrations, DELETE /registrations/:id | Visitors see their own opaque pass. Staff and organizers get a list without QR values. Cancellation requires ownership or management and a completed exit. |
 | checkin-service | 4006 | GET and POST /checkins | Staff and organizers. Send pass, scanId UUID and action. Include zoneId exactly for zone-enter and zone-exit. Entry and exit use entry and exit. Duplicate scans return 409. |
-| venue-service | 4007 | GET and POST /venues, GET, PATCH and DELETE /venues/:id, POST /venues/booths, DELETE /venues/booths/:id/assignment | Organizers create, rename, resize and delete halls. PATCH accepts name and/or capacity. Booth fields are hallId, label and optional projectId. |
+| venue-service | 4007 | GET and POST /venues, GET, PATCH and DELETE /venues/:id, POST /venues/booths, GET, PATCH and DELETE /venues/booths/:id, DELETE /venues/booths/:id/assignment | Organizers create, rename, resize and delete halls. PATCH accepts name and/or capacity. Booth fields are hallId, label and optional projectId. |
 | crowd-service | 4008 | GET /crowd, POST and DELETE /crowd/queue | Explicit zone events drive occupancy. Visitors join with zoneId. One waiting position per visitor and event. Busy starts at 75% and full at capacity. |
 | judging-service | 4011 | GET /judging, POST /judging/assignments, POST /judging/evaluations | Assign with projectId and judgeId. Only that judge can send assignmentId, scores and an optional comment. |
 | awards-service | 4012 | GET /awards, POST /awards/publish | A provisional result is private to organizers. Publish with approved set to true. All existing assignments must be scored. |
@@ -46,6 +46,14 @@ GET lists for passes, scans and notifications use one-based page numbers with 30
 ## Hall updates and deletion
 
 Updates and deletions are scoped to the signed event and organization. Reducing capacity below actual active check-ins returns 409. Deletion returns 409 for active visitors, waiting visitors, or assigned booths. Release assigned booths first. Unassigned booths and the hall are deleted together in the venue database transaction; historical scan records are retained. Check-in and Crowd expose private usage counts via authenticated internal service calls. No cross-database queries or migration are required. The single local gateway rejects conflicting simultaneous hall edits/deletions vs. scans, queue changes and booth writes for the same event. This in-process guard assumes all client writes use this gateway; it is not a distributed lock for multiple gateway replicas, direct service writes, or interrupted upstream requests. Production concurrency would need a durable lifecycle/coordination protocol.
+
+## Booth management
+
+- `POST /venues/booths` accepts hallId, label, optional projectId and optional createOnly=true. The UI sends createOnly=true so a duplicate label returns 409; clients omitting it keep the original create-or-assign behavior. Labels are normalized to uppercase and unique across the event.
+- `GET /venues/booths/:id` returns the scoped booth (id, hallId, label, projectId). Hall lists include their booths.
+- `PATCH /venues/booths/:id` accepts label and/or projectId. A null projectId releases the assignment; a UUID reassigns it atomically. A project can only have one booth in an event, enforced by the existing database unique index. A project must belong to the event's signed catalog.
+- `DELETE /venues/booths/:id` permanently removes an unassigned booth. An assigned booth returns 409 BOOTH_ASSIGNED until the assignment is released. The delete condition is checked atomically by the database, including during a concurrent assignment. Unknown or out-of-scope IDs return 404 for the new booth endpoints.
+- Only Organizer/Admin can create, edit, allocate or delete. The UI exposes these controls to Organizer in the existing demo, with English/Arabic and existing async feedback. Booths remain in their original hall. Hall moves and the real Exhibitors catalog are outside this patch. No Prisma schema changes or migrations.
 
 ## Rules and data flow
 

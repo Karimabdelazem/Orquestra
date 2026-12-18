@@ -514,3 +514,82 @@
 .dangerFill:hover:not(:disabled) {
   background: #7e291f;
 }
+
+.boothSection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.boothHeading,
+.boothInfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.boothHeading {
+  justify-content: space-between;
+}
+.boothHeading > span,
+.boothEmpty {
+  color: var(--muted);
+  font-size: 13px;
+}
+.boothCard {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.boothIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: #efe5db;
+  color: var(--plum);
+  flex: none;
+}
+.boothDetails {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.boothDetails strong {
+  text-align: start;
+  font-size: 15px;
+}
+.boothDetails span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.boothAssigned,
+.boothFree {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.boothAssigned {
+  color: var(--plum);
+  background: #f1e4ed;
+}
+.boothFree {
+  color: #115a50;
+  background: #e1efeb;
+}
+.boothActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-start;
+}
+.boothCard .hallForm,
+.boothCard .deleteConfirm {
+  padding: 12px;
+}
