@@ -18,5 +18,11 @@
     "packages/*/src/**/*.ts",
     "services/*/src/**/*.ts",
     "tests/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "services/exhibitor-service",
+    "services/recommendation-service"
   ]
 }

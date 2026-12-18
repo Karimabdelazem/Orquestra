@@ -8,7 +8,14 @@
   "workspaces": [
     "api-gateway",
     "packages/*",
-    "services/*"
+    "services/analytics-service",
+    "services/awards-service",
+    "services/checkin-service",
+    "services/crowd-service",
+    "services/judging-service",
+    "services/notification-service",
+    "services/registration-service",
+    "services/venue-service"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
