@@ -87,6 +87,14 @@ const words: Record<string, [string, string]> = {
     "This record already exists.",
     "البيانات دي اتسجلت قبل كده.",
   ],
+  ALREADY_PUBLISHED: [
+    "Results are already published.",
+    "النتائج اتنشرت بالفعل.",
+  ],
+  ROLE_FORBIDDEN: [
+    "Your role cannot perform this action.",
+    "الدور بتاعك مش مسموح له بالإجراء ده.",
+  ],
   BOOTH_ASSIGNED: [
     "Release this booth before deleting.",
     "أخلِ الجناح من المشروع الأول قبل الحذف.",
@@ -98,6 +106,10 @@ const words: Record<string, [string, string]> = {
   ],
   BOOTH_OCCUPIED: ["Choose a free booth.", "اختار جناح فاضي."],
   ALREADY_IN_HALL: ["You are already in this hall.", "إنت بالفعل جوه القاعة."],
+  ALREADY_QUEUED: [
+    "You are already waiting in a hall queue.",
+    "إنت بالفعل مستني في طابور قاعة.",
+  ],
   EVALUATIONS_PENDING: [
     "Complete the remaining scorecards first.",
     "لازم تخلص كل التقييمات الأول.",

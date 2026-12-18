@@ -158,6 +158,19 @@ export class Scanner {
       }),
     };
   }
+  /** Private check used by registration before refunding/cancelling: is this lease still active? */
+  async hold(a: Actor, id: string) {
+    return this.db.$transaction(async (tx) => {
+      // scan() holds this same event advisory lock until its visit is committed or rolled back,
+      // so an in-flight entry cannot be mistaken for a stale lease; the read waits for it.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${a.eventId}))`;
+      const v = await tx.visit.findFirst({
+        where: { ...scope(a), registrationId: id },
+        select: { inside: true, leaseId: true },
+      });
+      return { inside: !!v?.inside, leaseId: v?.leaseId ?? null };
+    });
+  }
   history(a: Actor, page: number) {
     allow(a, "Staff", "Organizer", "Admin");
     valid(
@@ -199,5 +212,16 @@ export class HallUsageApi {
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.service.hallUsage(a, id);
+  }
+}
+@ApiExcludeController()
+@Controller("internal/holds")
+export class HoldApi {
+  constructor(private service: Scanner) {}
+  @Get(":id") hold(
+    @User() a: Actor,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.service.hold(a, id);
   }
 }

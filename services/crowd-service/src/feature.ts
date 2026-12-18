@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Controller,
   Get,
   Post,
@@ -60,15 +61,33 @@ export class Crowd {
   async join(a: Actor, token: string, id: string) {
     allow(a, "Visitor");
     await call("venues", "/venues/" + id, token);
-    check(
-      !(await this.db.position.findFirst({
-        where: { ...scope(a), zoneId: id, visitorId: a.sub },
-      })),
-      "ALREADY_IN_HALL",
-    );
-    return this.db.waiting.create({
-      data: { ...scope(a), visitorId: a.sub, zoneId: id },
-    });
+    const s = scope(a);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${a.sub}))`;
+        check(
+          !(await tx.position.findFirst({
+            where: { ...s, visitorId: a.sub, zoneId: { not: null } },
+          })),
+          "ALREADY_IN_HALL",
+        );
+        check(
+          !(await tx.waiting.findFirst({
+            where: { ...s, visitorId: a.sub },
+          })),
+          "ALREADY_QUEUED",
+        );
+        return tx.waiting.create({
+          data: { ...s, visitorId: a.sub, zoneId: id },
+        });
+      });
+    } catch (e) {
+      // Concurrent duplicate joins serialize on the visitor lock; map a residual unique
+      // constraint race to the same ALREADY_QUEUED contract.
+      if ((e as { code?: string })?.code === "P2002")
+        throw new ConflictException("ALREADY_QUEUED");
+      throw e;
+    }
   }
   async hallUsage(a: Actor, id: string) {
     organizer(a);
@@ -111,22 +130,44 @@ export async function receive(db: Db, m: Message) {
       skipDuplicates: true,
     });
     if (!claimed.count) return;
+    const visitorId = d.visitorId!;
+    const occurredAt = new Date(m.occurredAt);
+    // Serialize with queue joins/leaves for this visitor; only queue rows created before this
+    // event happened are consumed, so a delayed event cannot delete a newer queue spot.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${visitorId}))`;
+    const clearQueue = () =>
+      tx.waiting.deleteMany({
+        where: { ...s, visitorId, joinedAt: { lte: occurredAt } },
+      });
+    // A cancellation or an event exit (with or without a zone visit) must release the
+    // visitor's queue spot; otherwise the hall stays blocked by a phantom queue entry.
+    if (m.type === "registration.cancelled") {
+      await clearQueue();
+      await tx.position.updateMany({
+        where: { ...s, registrationId: d.registrationId! },
+        data: { zoneId: null },
+      });
+      return;
+    }
     const registrationId = d.registrationId!,
-      revision = d.revision!,
-      visitorId = d.visitorId!;
+      revision = d.revision!;
     const zoneId = m.type === "visitor.zone_entered" ? d.zoneId! : null;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${registrationId}))`;
     const previous = await tx.position.findUnique({
       where: { registrationId },
     });
+    if (m.type === "visitor.checked_out") {
+      await clearQueue();
+      if (!previous) return; // queued visitor never entered a zone: nothing else to clear
+    }
     if (previous && previous.revision >= revision) return;
     await tx.position.upsert({
       where: { registrationId },
       create: { ...s, registrationId, visitorId, zoneId, revision },
       update: { zoneId, revision },
     });
-    if (zoneId)
-      await tx.waiting.deleteMany({ where: { ...s, zoneId, visitorId } });
+    // Any zone entry consumes the visitor's single active queue spot (one queue per visitor).
+    if (zoneId) await clearQueue();
   });
 }
 

@@ -17,7 +17,9 @@ export class Analytics {
     });
     const [registered, inside, arrived] = await this.db.$transaction([
       this.db.attendance.count({ where: { ...s, active: true } }),
-      this.db.attendance.count({ where: { ...s, inside: true } }),
+      // Only active reservations can be currently inside; a cancelled reservation whose
+      // checked_out message is delayed must not inflate occupancy.
+      this.db.attendance.count({ where: { ...s, active: true, inside: true } }),
       this.db.attendance.count({ where: { ...s, entered: true } }),
     ]);
     return {

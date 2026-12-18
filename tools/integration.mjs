@@ -237,6 +237,12 @@ assert.ok(
     !JSON.stringify(await get(admin, "registrations")).includes(first.pass),
 );
 checks++;
+// A visitor's list and count only cover their own active reservations.
+const ownList = await get(visitor, "registrations");
+assert.equal(ownList.count, 1);
+assert.deepEqual(ownList.items.map((r) => r.id), [first.id]);
+assert.equal((await get(admin, "registrations")).count, 2);
+checks++;
 await request(visitor, "registrations", {}, 409);
 await del(other, "registrations/" + first.id, 403);
 await request(visitor, "venues", { name: "Mine", capacity: 1 }, 403);
@@ -271,7 +277,10 @@ const id = randomUUID();
 await scan(first.pass, "entry", undefined, 201, id);
 await scan(first.pass, "entry", undefined, 409, id);
 await scan(first.pass, "entry", undefined, 409);
-await del(visitor, "registrations/" + first.id, 409);
+assert.equal(
+  (await del(visitor, "registrations/" + first.id, 409)).code,
+  "CHECK_OUT_FIRST",
+);
 await scan(first.pass, "zone-enter", hall.id);
 await scan(second.pass, "entry");
 await scan(second.pass, "zone-enter", hall.id, 409);
@@ -299,6 +308,110 @@ await until(async () => {
   const x = await get(admin, "analytics");
   return x.registered === 1 && x.inside === 0 && x.arrived === 2;
 }, "counters");
+// Pending-lease reconciliation: a crash after check-in grabs the lease but never commits a visit.
+// Cancellation checks check-in's holds record and clears the stale lease instead of blocking forever.
+const rs = { ...s, eventId: randomUUID() };
+const rVisitor = issue(rs, "Visitor"),
+  rStaff = issue(rs, "Staff");
+const rRes = await request(rVisitor, "registrations", {});
+const crash = await fetch("http://127.0.0.1:4005/internal/entry", {
+  method: "POST",
+  headers: {
+    authorization: "Bearer " + rStaff,
+    "x-ops-internal": process.env.INTERNAL_KEY,
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({ pass: rRes.pass, leaseId: randomUUID() }),
+});
+assert.equal(crash.status, 201);
+assert.equal((await get(rVisitor, "registrations")).items[0].inside, true);
+await del(rVisitor, "registrations/" + rRes.id);
+assert.equal((await get(rVisitor, "registrations")).count, 0);
+assert.equal(
+  (
+    await request(
+      rStaff,
+      "checkins",
+      { pass: rRes.pass, action: "entry", scanId: randomUUID() },
+      409,
+    )
+  ).code,
+  "INVALID_PASS",
+);
+checks++;
+// Queue cleanup: leaving the event or cancelling clears the visitor's waiting spot; one queue
+// and one hall membership per visitor; entering any hall consumes the queue spot.
+const qs = { ...s, eventId: randomUUID() };
+const qOrg = issue(qs, "Organizer"),
+  qV1 = issue(qs, "Visitor"),
+  qV2 = issue(qs, "Visitor"),
+  qV3 = issue(qs, "Visitor"),
+  qV4 = issue(qs, "Visitor"),
+  qStaff = issue(qs, "Staff");
+const qHall = await request(qOrg, "venues", { name: "Queue Hall", capacity: 4 });
+const qHall2 = await request(qOrg, "venues", { name: "Second Hall", capacity: 4 });
+const q1 = await request(qV1, "registrations", {});
+await request(qV1, "crowd/queue", { zoneId: qHall.id });
+await request(qStaff, "checkins", { pass: q1.pass, action: "entry", scanId: randomUUID() });
+await request(qStaff, "checkins", { pass: q1.pass, action: "exit", scanId: randomUUID() });
+await until(
+  async () =>
+    (await get(qOrg, "crowd")).find((z) => z.id === qHall.id).waiting === 0,
+  "queue cleared on event exit",
+);
+const q2 = await request(qV2, "registrations", {});
+await request(qV2, "crowd/queue", { zoneId: qHall.id });
+await del(qV2, "registrations/" + q2.id);
+await until(
+  async () =>
+    (await get(qOrg, "crowd")).find((z) => z.id === qHall.id).waiting === 0,
+  "queue cleared on cancel",
+);
+const q3 = await request(qV3, "registrations", {});
+await request(qStaff, "checkins", { pass: q3.pass, action: "entry", scanId: randomUUID() });
+await request(qStaff, "checkins", { pass: q3.pass, action: "zone-enter", zoneId: qHall2.id, scanId: randomUUID() });
+await until(
+  async () =>
+    (await get(qOrg, "crowd")).find((z) => z.id === qHall2.id).occupied === 1,
+  "q3 occupied second hall",
+);
+assert.equal((await request(qV3, "crowd/queue", { zoneId: qHall.id }, 409)).code, "ALREADY_IN_HALL");
+await request(qStaff, "checkins", { pass: q3.pass, action: "exit", scanId: randomUUID() });
+await until(
+  async () =>
+    (await get(qOrg, "crowd")).find((z) => z.id === qHall2.id).occupied === 0,
+  "q3 left second hall",
+);
+await request(qV3, "crowd/queue", { zoneId: qHall.id });
+assert.equal((await request(qV3, "crowd/queue", { zoneId: qHall2.id }, 409)).code, "ALREADY_QUEUED");
+await request(qStaff, "checkins", { pass: q3.pass, action: "entry", scanId: randomUUID() });
+await request(qStaff, "checkins", { pass: q3.pass, action: "zone-enter", zoneId: qHall2.id, scanId: randomUUID() });
+await until(
+  async () =>
+    (await get(qOrg, "crowd")).find((z) => z.id === qHall.id).waiting === 0,
+  "queue cleared on any zone entry",
+);
+await request(qStaff, "checkins", { pass: q3.pass, action: "exit", scanId: randomUUID() });
+// Concurrent duplicate queue joins: one wins, the other gets ALREADY_QUEUED.
+const joinRace = await Promise.all(
+  [1, 2].map(async () => {
+    const res = await fetch(base + "crowd/queue", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + qV4,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ zoneId: qHall.id }),
+    });
+    return { status: res.status, body: await res.json() };
+  }),
+);
+assert.deepEqual(joinRace.map((r) => r.status).sort(), [201, 409]);
+assert.equal(joinRace.find((r) => r.status === 409).body.code, "ALREADY_QUEUED");
+await del(qV4, "crowd/queue");
+await del(qOrg, "venues/" + qHall2.id);
+await del(qOrg, "venues/" + qHall.id);
+checks++;
 const assign = (projectId) =>
   request(admin, "judging/assignments", { projectId, judgeId: s.judgeIds[0] });
 const a = await assign(s.projects[0].id),
@@ -340,6 +453,88 @@ assert.deepEqual(
     [1, 84],
     [1, 84],
   ],
+);
+checks++;
+// Concurrent publication: one organizer wins, the loser gets ALREADY_PUBLISHED (not ALREADY_EXISTS).
+const ps = { ...s, eventId: randomUUID() };
+const pOrg = issue(ps, "Organizer"),
+  pJudge = issue(ps, "Judge", ps.judgeIds[0]),
+  pVisitor = issue(ps, "Visitor");
+const pAssign = await request(pOrg, "judging/assignments", {
+  projectId: ps.projects[0].id,
+  judgeId: ps.judgeIds[0],
+});
+await request(pJudge, "judging/evaluations", { assignmentId: pAssign.id, scores: [9, 8, 8, 9] });
+const publishRace = await Promise.all(
+  [1, 2].map(async () => {
+    const res = await fetch(base + "awards/publish", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + pOrg,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ approved: true }),
+    });
+    return { status: res.status, body: await res.json() };
+  }),
+);
+assert.deepEqual(publishRace.map((r) => r.status).sort(), [201, 409]);
+assert.equal(publishRace.find((r) => r.status === 409).body.code, "ALREADY_PUBLISHED");
+const pBoard = await get(pVisitor, "awards");
+assert.equal(pBoard.published, true);
+assert.deepEqual(pBoard.items.map((r) => [r.rank, r.score]), [[1, 84]]);
+checks++;
+// Publication retry after an interruption between judging close and awards creation:
+// close is idempotent, judging stays frozen (no resubmission, no new assignments), publish succeeds.
+const es = { ...s, eventId: randomUUID() };
+const eOrg = issue(es, "Organizer"),
+  eJudge = issue(es, "Judge", es.judgeIds[0]);
+const eAssign = await request(eOrg, "judging/assignments", {
+  projectId: es.projects[0].id,
+  judgeId: es.judgeIds[0],
+});
+await request(eJudge, "judging/evaluations", { assignmentId: eAssign.id, scores: [7, 7, 7, 7] });
+const closeRes = await fetch("http://127.0.0.1:4011/internal/close", {
+  method: "POST",
+  headers: {
+    authorization: "Bearer " + eOrg,
+    "x-ops-internal": process.env.INTERNAL_KEY,
+    "content-type": "application/json",
+  },
+  body: "{}",
+});
+assert.equal(closeRes.status, 201);
+assert.equal(
+  (
+    await request(
+      eJudge,
+      "judging/evaluations",
+      { assignmentId: eAssign.id, scores: [8, 8, 8, 8] },
+      409,
+    )
+  ).code,
+  "JUDGING_CLOSED",
+);
+assert.equal(
+  (
+    await request(
+      eOrg,
+      "judging/assignments",
+      { projectId: es.projects[1].id, judgeId: es.judgeIds[0] },
+      409,
+    )
+  ).code,
+  "JUDGING_CLOSED",
+);
+const retry = await request(eOrg, "awards/publish", { approved: true });
+assert.equal(retry.published, true);
+assert.deepEqual(retry.items.map((r) => [r.rank, r.score]), [[1, 70]]);
+checks++;
+// An event without any assignment cannot be published (completing assignments is required).
+const zs = { ...s, eventId: randomUUID() };
+assert.equal(
+  (await request(issue(zs, "Organizer"), "awards/publish", { approved: true }, 409)).code,
+  "EVALUATIONS_PENDING",
 );
 checks++;
 await until(

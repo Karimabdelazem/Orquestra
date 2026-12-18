@@ -37,7 +37,12 @@ export const producers = {
 export type Topic = keyof typeof producers;
 export const subscriptions: Partial<Record<Route, Topic[]>> = {
   registrations: ["visitor.checked_out"],
-  crowd: ["visitor.zone_entered", "visitor.zone_exited"],
+  crowd: [
+    "visitor.zone_entered",
+    "visitor.zone_exited",
+    "visitor.checked_out",
+    "registration.cancelled",
+  ],
   analytics: [
     "registration.confirmed",
     "registration.cancelled",
