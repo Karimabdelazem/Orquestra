@@ -15,6 +15,7 @@ import {
 import { useCopy } from "./view";
 import { Attendance } from "./attendance";
 import { Venues } from "./venues";
+import { validSection } from "@/lib/operations-sections";
 import { VisitorHalls } from "./visitor-halls";
 import { Evaluation } from "./evaluation";
 import { Communication } from "./communication";
@@ -118,7 +119,7 @@ const words: Record<string, [string, string]> = {
     "في خدمة واقفة. جرّب تاني بعد شوية.",
   ],
 };
-export function Operations({organizationId}:{organizationId?:string}) {
+export function Operations({organizationId,initialSection}:{organizationId?:string;initialSection?:string}) {
   const { tr, t, ar } = useCopy();
   const [demo, setDemo] = useState<Demo>();
   const [context,setContext]=useState<AccountWorkspace["context"]>();
@@ -138,6 +139,7 @@ export function Operations({organizationId}:{organizationId?:string}) {
   const [socketLoaded, setSocketLoaded] = useState(false);
   const [live, setLive] = useState(false);
   const rev = useRef(0);
+  const initialSectionApplied=useRef(false);
   const refreshInFlight=useRef(0);
   const token = demo?.sessions.find((x) => x.role === role)?.token;
   useEffect(() => {
@@ -178,7 +180,9 @@ export function Operations({organizationId}:{organizationId?:string}) {
         if(organizationId){
           const next=await accountApi<AccountWorkspace>(organizationId,"snapshot");
           if(n!==rev.current)return false;
-          if(next.context.role!==role){setRole(next.context.role);setTab("home");}
+          if(!initialSectionApplied.current){initialSectionApplied.current=true;setTab(validSection(next.context.role,initialSection));}
+          else if(next.context.role!==role)setTab("home");
+          if(next.context.role!==role)setRole(next.context.role);
           setContext(next.context);setData(next.data);
         }else{
           const next=await snapshot(token!,role);
@@ -197,7 +201,7 @@ export function Operations({organizationId}:{organizationId?:string}) {
         if (n === rev.current) setRefreshing(false);
       }
     },
-    [token, role, organizationId],
+    [token, role, organizationId, initialSection],
   );
   useEffect(() => {
     void refresh("initial");
@@ -331,7 +335,7 @@ export function Operations({organizationId}:{organizationId?:string}) {
             </select>
           )}
           {real&&context&&<span className={s.live}>{t(context.role)}</span>}
-          {real&&<a href="/workspace" className="btn outline">{tr("My account","حسابي")}</a>}
+          {real&&<a href="/dashboard" className="btn outline">{tr("Dashboard","لوحة التحكم")}</a>}
           <LanguageSwitch />
         </div>
       </header>
@@ -360,7 +364,7 @@ export function Operations({organizationId}:{organizationId?:string}) {
       </section>
       {!catalog ? (
         <section className={s.wait} role="status">
-          {real&&result&&!refreshing?<><h2>{text(result)}</h2><button className="btn outline" onClick={()=>void refresh()}>{tr("Retry","حاول تاني")}</button> <a className="btn primary" href="/workspace">{tr("Back to account","الرجوع للحساب")}</a></>:badLink ? (
+          {real&&result&&!refreshing?<><h2>{text(result)}</h2><button className="btn outline" onClick={()=>void refresh()}>{tr("Retry","حاول تاني")}</button> <a className="btn primary" href="/dashboard">{tr("Back to dashboard","الرجوع للوحة التحكم")}</a></>:badLink ? (
             <>
               <h2>
                 {tr(
@@ -547,7 +551,7 @@ export function Operations({organizationId}:{organizationId?:string}) {
         <span>
           {real?tr("Test event metadata · Real scoped operations data","بيانات الفعالية للاختبار · العمليات محفوظة فعليًا"):tr("Local demo · Synthetic data only","تجربة محلية · بيانات تجريبية فقط")}
         </span>
-        <a href="/workspace">
+        <a href={real?"/account":"/workspace"}>
           {real?tr("My account","حسابي"):tr("Preview workspace", "واجهة العرض")} <ArrowUpRight size={15} />
         </a>
       </footer>

@@ -22,8 +22,8 @@ export function AuthPage({register=false}:{register?:boolean}){
     try{
       if(register){await identity("auth/register","POST",{name:String(f.get("name")||"").trim(),email,password});registered=true;}
       await identity("auth/login","POST",{email,password});
-      const me=await identity<Account>("users/me");
-      router.replace(me.platformRole==="Admin"?"/admin":"/account");
+      await identity<Account>("users/me");
+      router.replace("/dashboard");
     }catch(err){if(registered){router.replace("/login");}else setError(identityMessage(err,ar));}
     finally{setBusy(false);}
   }
