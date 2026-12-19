@@ -7,8 +7,11 @@ import {
   Query,
   ForbiddenException,
   Patch,
+  Res,
 } from "@nestjs/common";
 
+import type { Response } from "express";
+import { noticeChanged, waitForNotice } from "./notice-wait";
 import { Actor, Message } from "../../../packages/shared-contracts/src";
 import { User, scope, valid } from "../../../packages/transport/src/http";
 
@@ -47,6 +50,7 @@ export class Notices {
       data: [{ noticeId: id, userId: a.sub }],
       skipDuplicates: true,
     });
+    noticeChanged(a);
     return { read: true };
   }
 }
@@ -55,6 +59,13 @@ export class Api {
   constructor(private service: Notices) {}
   @Get() list(@User() a: Actor, @Query("page") page?: string) {
     return this.service.list(a, Number(page ?? 1));
+  }
+  @Get("wait") async wait(@User() a: Actor,@Query("cursor") cursor: string|undefined,@Res({passthrough:true}) res:Response) {
+    const abort=new AbortController();
+    const close=()=>abort.abort();
+    res.once("close",close);
+    try { return await waitForNotice(a,cursor,()=>this.service.list(a,1),abort.signal); }
+    finally { res.off("close",close); }
   }
   @Patch(":id/read") read(
     @User() a: Actor,
@@ -85,4 +96,5 @@ export async function receive(db: Db, m: Message) {
       },
     });
   });
+  noticeChanged(s);
 }

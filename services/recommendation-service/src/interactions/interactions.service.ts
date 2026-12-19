@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { isUniqueViolation } from '../common/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateInteractionDto } from './interactions.dto';
@@ -12,7 +12,9 @@ export interface ProjectStats {
 export class InteractionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(userId: string, dto: CreateInteractionDto, now = new Date()) {
+  async record(userId: string, dto: CreateInteractionDto, now = new Date(),eventId?:string) {
+    const project=await this.prisma.catalogProject.findFirst({where:{projectId:dto.projectId,eventId}});
+    if(!project||await this.prisma.eventRef.findFirst({where:{eventId:project.eventId,status:"cancelled"}}))throw new NotFoundException("PROJECT_NOT_FOUND");
     if (dto.type === 'unlike') {
       await this.prisma.interaction.deleteMany({ where: { userId, projectId: dto.projectId, type: 'like' } });
       return { ok: true, liked: false };

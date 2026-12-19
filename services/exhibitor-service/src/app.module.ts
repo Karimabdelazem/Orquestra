@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { EnvironmentModule } from '../../../packages/transport/src/exhibition-config';
 import { CategoriesModule } from './categories/categories.module';
 import { ExhibitorsModule } from './exhibitors/exhibitors.module';
 import { HealthModule } from './health/health.module';
@@ -11,13 +10,8 @@ import { ProjectsModule } from './projects/projects.module';
 // MODULE (root): config, this service's OWN database (exhibitor_db via Prisma), JWT verification and the feature modules.
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    EnvironmentModule,
     PrismaModule,
-    JwtModule.registerAsync({
-      global: true,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({ secret: config.getOrThrow<string>('JWT_SECRET') }),
-    }),
     MessagingModule,
     HealthModule,
     ExhibitorsModule,

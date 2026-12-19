@@ -20,10 +20,10 @@ async function read<T>(url: string, fallback: T, mode: CacheMode): Promise<{ dat
 const emptyPage: Paginated<ApiProject> = { data: [], meta: { page: 1, limit: 100, total: 0, pages: 0 } };
 
 export const getPublishedProjects = (mode: CacheMode, eventId = FEATURED_EVENT_ID) =>
-  read(`${EXHIBITOR_API}/projects?eventId=${encodeURIComponent(eventId)}&limit=100`, emptyPage, mode);
+  read(`${EXHIBITOR_API}/projects?limit=100${eventId?"&eventId="+encodeURIComponent(eventId):""}`, emptyPage, mode);
 
 export const getCategories = (mode: CacheMode, eventId = FEATURED_EVENT_ID) =>
-  read<ApiCategory[]>(`${EXHIBITOR_API}/categories?eventId=${encodeURIComponent(eventId)}`, [], mode);
+  eventId ? read<ApiCategory[]>(`${EXHIBITOR_API}/categories?eventId=${encodeURIComponent(eventId)}`, [], mode) : Promise.resolve({data:[] as ApiCategory[],ok:true});
 
 export async function getProject(id: string, mode: CacheMode): Promise<ApiProject | null | 'error'> {
   try {
@@ -42,4 +42,4 @@ export const getSimilar = (id: string, mode: CacheMode) =>
   read<RecommendationItem[]>(`${RECOMMENDATION_API}/recommendations/similar/${encodeURIComponent(id)}?limit=3`, [], mode);
 
 export const getTrending = (mode: CacheMode, eventId = FEATURED_EVENT_ID) =>
-  read<RecommendationItem[]>(`${RECOMMENDATION_API}/recommendations/trending?eventId=${encodeURIComponent(eventId)}&limit=12`, [], mode);
+  read<RecommendationItem[]>(`${RECOMMENDATION_API}/recommendations/trending?limit=12${eventId?"&eventId="+encodeURIComponent(eventId):""}`, [], mode);

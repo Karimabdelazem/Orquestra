@@ -1,0 +1,40 @@
+generator client {
+  provider = "prisma-client-js"
+  output = "../../../node_modules/@orq-db/scheduling"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("SCHEDULING_URL")
+}
+enum SessionStatus {
+  scheduled
+  live
+  delayed
+  cancelled
+  done
+}
+model Session {
+  id String @id @default(uuid())
+  eventId String
+  title String
+  description String?
+  speakers Json @default("[]")
+  room String
+  track String?
+  startsAt DateTime
+  endsAt DateTime
+  status SessionStatus @default(scheduled)
+  delayMinutes Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([eventId, startsAt])
+}
+model ScheduleUpdate {
+  id BigInt @id @default(autoincrement())
+  eventId String
+  sessionId String
+  type String
+  payload Json
+  createdAt DateTime @default(now())
+  @@index([eventId,id])
+}

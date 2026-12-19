@@ -1,7 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client';
+import { PrismaClient } from '@orq-db/recommendation';
 
 // SERVICE (infrastructure): the single PrismaClient for this service's OWN PostgreSQL database.
 // Prisma 7 connects through the pg driver adapter; DATABASE_URL is the pooled runtime connection.
@@ -9,9 +7,7 @@ import { PrismaClient } from '../generated/prisma/client';
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('PrismaService');
 
-  constructor(config: ConfigService) {
-    super({ adapter: new PrismaPg({ connectionString: config.getOrThrow<string>('DATABASE_URL') }) });
-  }
+  constructor() { super(); }
 
   async onModuleInit(): Promise<void> {
     await this.$connect();
@@ -27,7 +23,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       await this.$queryRaw`SELECT 1`;
       return true;
     } catch (err) {
-      this.logger.warn(`database ping failed: ${(err as Error).message}`);
+      this.logger.warn("Database ping failed");
       return false;
     }
   }

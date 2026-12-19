@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigService } from '../../../../packages/transport/src/exhibition-config';
 import * as amqp from 'amqplib';
 import { CatalogService } from '../catalog/catalog.service';
 

@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+  output = "../../../node_modules/@orq-db/event"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("EVENT_URL")
+}
+enum EventStatus {
+  draft
+  published
+  cancelled
+  completed
+}
+enum EventType {
+  exhibition
+  conference
+  university
+  competition
+}
+model Event {
+  id String @id @default(uuid())
+  organizationId String @db.Uuid
+  title String
+  slug String @unique
+  description String?
+  type EventType
+  startsAt DateTime
+  endsAt DateTime
+  timezone String @default("Africa/Cairo")
+  venueName String?
+  coverImageUrl String?
+  capacity Int
+  registrationOpensAt DateTime?
+  registrationClosesAt DateTime?
+  status EventStatus @default(draft)
+  createdBy String @db.Uuid
+  publishedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status, startsAt])
+  @@index([organizationId, startsAt])
+}
+model Outbox {
+  id String @id @db.Uuid
+  payload Json
+  createdAt DateTime @default(now())
+}

@@ -3,14 +3,13 @@
 // eventId / organizationId / ownerId are plain ids owned by other services.
 
 generator client {
-  provider            = "prisma-client"
-  output              = "../src/generated/prisma"
-  moduleFormat        = "cjs"
-  importFileExtension = ""
+  provider = "prisma-client-js"
+  output = "../../../node_modules/@orq-db/exhibitor"
 }
 
 datasource db {
   provider = "postgresql"
+  url = env("EXHIBITOR_URL")
 }
 
 enum ProjectStatus {
@@ -99,4 +98,10 @@ model WebhookDelivery {
   @@index([projectId])
   @@index([receivedAt])
   @@map("webhook_deliveries")
+}
+
+model Outbox {
+  id String @id @db.Uuid
+  payload Json
+  createdAt DateTime @default(now())
 }

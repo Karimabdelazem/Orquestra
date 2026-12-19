@@ -1,6 +1,6 @@
-import { HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { Prisma } from '../../generated/prisma/client';
+import { BadRequestException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '../../../../../packages/transport/src/exhibition-config';
+import type { Prisma } from '@orq-db/exhibitor';
 import { isUniqueViolation } from '../../common/prisma-errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isValidGithubSignature, normalizeRepoUrl } from './github-signature';
@@ -55,29 +55,18 @@ export class GithubWebhookService {
     if (headers.event === 'ping') return { status: HttpStatus.OK, body: { ok: true, message: 'pong – webhook connected' } };
     if (headers.event !== 'push') return { status: HttpStatus.ACCEPTED, body: { ignored: true, reason: `event "${headers.event}" is not used` } };
 
-    // Idempotency: GitHub may deliver the same event twice (retries / "Redeliver" button).
-    if (headers.deliveryId) {
-      // Opportunistic cleanup: rows older than the retention window are no longer needed.
-      await this.prisma.webhookDelivery.deleteMany({
-        where: { receivedAt: { lt: new Date(Date.now() - DELIVERY_RETENTION_MS) } },
-      });
-      try {
-        await this.prisma.webhookDelivery.create({ data: { deliveryId: headers.deliveryId, projectId, event: headers.event } });
-      } catch (err) {
-        if (isUniqueViolation(err)) return { status: HttpStatus.OK, body: { duplicate: true } };
-        throw err;
-      }
-    }
-
+    if(!headers.deliveryId || headers.deliveryId.length>128) throw new BadRequestException("DELIVERY_REQUIRED");
+    const deliveryId=headers.deliveryId;
     const payload = JSON.parse(rawBody.toString('utf8')) as PushPayload;
     const pushedRepo = normalizeRepoUrl(payload.repository?.html_url);
-    if (project.githubRepoUrl && pushedRepo && pushedRepo !== normalizeRepoUrl(project.githubRepoUrl)) {
+    if (project.githubRepoUrl && pushedRepo !== normalizeRepoUrl(project.githubRepoUrl)) {
       return { status: HttpStatus.ACCEPTED, body: { ignored: true, reason: 'push is from a different repository' } };
     }
     const commit = payload.head_commit;
     if (!commit) return { status: HttpStatus.ACCEPTED, body: { ignored: true, reason: 'push without commits (e.g. branch deleted)' } };
 
     const at = commit.timestamp ? new Date(commit.timestamp) : new Date();
+    if(!Number.isFinite(at.getTime())) throw new BadRequestException("INVALID_COMMIT_DATE");
     const lastCommit = {
       sha: commit.id?.slice(0, 7) ?? null,
       message: (commit.message ?? '').split('\n')[0].slice(0, 200),
@@ -87,7 +76,10 @@ export class GithubWebhookService {
       branch: payload.ref?.replace('refs/heads/', '') ?? null,
     };
     // Atomic increment: two pushes arriving together can never lose a count.
-    const updated = await this.prisma.project.update({
+    let updated;
+    try { updated=await this.prisma.$transaction(async tx=>{
+      await tx.webhookDelivery.create({data:{deliveryId,projectId,event:"push"}});
+      return tx.project.update({
       where: { id: projectId },
       data: {
         lastCommit: lastCommit as unknown as Prisma.InputJsonValue,
@@ -95,7 +87,8 @@ export class GithubWebhookService {
         pushCount: { increment: 1 },
       },
     });
-    this.logger.log(`push on project ${projectId}: ${lastCommit.sha} "${lastCommit.message}"`);
+    }); } catch(e){if(isUniqueViolation(e))return {status:HttpStatus.OK,body:{duplicate:true}};throw e;}
+    this.logger.log("Project push recorded");
     void this.revalidateProjectPage(projectId);
     return { status: HttpStatus.OK, body: { updated: true, lastCommit: updated.lastCommit } };
   }

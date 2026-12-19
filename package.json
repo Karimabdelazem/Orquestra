@@ -15,7 +15,11 @@
     "services/judging-service",
     "services/notification-service",
     "services/registration-service",
-    "services/venue-service"
+    "services/venue-service",
+    "services/event-service",
+    "services/scheduling-service",
+    "services/exhibitor-service",
+    "services/recommendation-service"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

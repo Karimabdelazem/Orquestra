@@ -1,37 +1,19 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
+import { authenticate } from '../../../../../packages/transport/src/http';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
-import { AuthUser } from '../roles';
-
-// GUARD #1: verifies the Bearer token signed by the Auth Service and attaches req.user.
-// On @Public() routes the token is OPTIONAL: if a valid one is sent we still attach req.user,
-// so a public route can show extra data to the owner (e.g. their own draft project).
+import { Role } from '../roles';
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly reflector: Reflector) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    const request = context.switchToHttp().getRequest();
-    const [type, token] = (request.headers.authorization ?? '').split(' ');
-    const hasToken = type === 'Bearer' && !!token;
-
-    if (isPublic) {
-      if (hasToken) request.user = await this.jwt.verifyAsync<AuthUser>(token).catch(() => undefined);
-      return true;
-    }
-    if (!hasToken) {
-      throw new UnauthorizedException({ code: 'AUTH_TOKEN_MISSING', message: 'Missing bearer token' });
-    }
-    try {
-      request.user = await this.jwt.verifyAsync<AuthUser>(token);
-      return true;
-    } catch {
-      throw new UnauthorizedException({ code: 'AUTH_TOKEN_INVALID', message: 'Invalid or expired token' });
-    }
-  }
+ constructor(private readonly reflector:Reflector){}
+ canActivate(context:ExecutionContext) {
+  const isPublic=this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY,[context.getHandler(),context.getClass()]);
+  const req=context.switchToHttp().getRequest();
+  try {
+   if(!req.headers.authorization?.startsWith("Bearer ")) throw new UnauthorizedException("TOKEN_REQUIRED");
+   const a=authenticate(req.headers.authorization.slice(7));
+   req.user={sub:a.sub,organizationId:a.organizationId,eventId:a.eventId,roles:[a.role.toLowerCase() as Role]};
+   return true;
+  } catch(e) { if(isPublic) return true; throw e; }
+ }
 }

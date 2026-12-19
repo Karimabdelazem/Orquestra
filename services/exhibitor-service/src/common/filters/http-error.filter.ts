@@ -8,7 +8,7 @@ export class HttpErrorFilter implements ExceptionFilter {
     const res = ctx.getResponse();
     const req = ctx.getRequest();
 
-    const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
+    const status = exception instanceof HttpException ? exception.getStatus() : ["P2002","P2025","P2034"].includes((exception as {code?:string})?.code??"") ? HttpStatus.CONFLICT : HttpStatus.INTERNAL_SERVER_ERROR;
     const body = exception instanceof HttpException ? exception.getResponse() : undefined;
     const raw = typeof body === 'object' && body ? (body as Record<string, unknown>) : {};
 

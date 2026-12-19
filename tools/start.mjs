@@ -37,9 +37,10 @@ async function start() {
       token: issue(scope, role, sub),
     })),
   });
+  const activeServices = [...services,...(process.env.ORQ_PLANNING==="1"?["event","scheduling"]:[]),...(process.env.ORQ_EXHIBITIONS==="1"?["exhibitor","recommendation"]:[])];
   const paths = [
     "api-gateway",
-    ...services.map((n) => "services/" + n + "-service"),
+    ...activeServices.map((n) => "services/" + n + "-service"),
   ];
   if (local) {
     const { localBus } = await import("./test-bus.mjs");
@@ -51,7 +52,7 @@ async function start() {
     for (const path of paths) {
       const env = { ...process.env };
       const service = path.split("/").pop().replace("-service", "");
-      for (const other of services)
+      for (const other of activeServices)
         if (other !== service) delete env[other.toUpperCase() + "_URL"];
       for (const key of ["PG_ADMIN_PASSWORD", "AMQP_PASSWORD"]) delete env[key];
       if (service !== "registration") delete env.PASS_SECRET;
@@ -75,7 +76,7 @@ async function start() {
     }
   const { ports } =
     await import("../dist/packages/shared-contracts/src/index.js");
-  for (const port of [4000, ...Object.values(ports)]) {
+  for (const port of [4000, ...Object.entries(ports).filter(([name])=>(process.env.ORQ_PLANNING==="1"||!["events","schedules"].includes(name))&&(process.env.ORQ_EXHIBITIONS==="1"||!["exhibitors","recommendations"].includes(name))).map(([,port])=>port)]) {
     let ok = false;
     for (let i = 0; i < 60; i++) {
       try {
@@ -87,7 +88,7 @@ async function start() {
     if (!ok) throw Error("Service not ready on port " + port);
   }
   console.log(
-    "Eight services ready. Local demo access only. Keep this link private.",
+    activeServices.length+" services ready. Local demo access only. Keep this link private.",
   );
   console.log("http://localhost:3000/operations#" + key);
 }

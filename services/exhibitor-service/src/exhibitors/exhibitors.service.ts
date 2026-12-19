@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Exhibitor, Prisma } from '../generated/prisma/client';
+import type { Exhibitor, Prisma } from '@orq-db/exhibitor';
 import { AuthUser } from '../common/roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpsertExhibitorDto } from './dto/exhibitor.dto';

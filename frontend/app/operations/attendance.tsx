@@ -24,9 +24,9 @@ export function Attendance({
             <QRCodeSVG size={190} marginSize={3} value={data.ticket.pass} />
             <div className="stack">
               <strong>
-                {data.ticket.inside
+                {(data.visit?.inside ?? data.ticket.inside)
                   ? tr("Inside", "بالداخل")
-                  : tr("Reservation confirmed", "حجزك اتأكد")}
+                  : tr("Outside event", "خارج الفعالية")}
               </strong>
               <code dir="ltr">{data.ticket.pass}</code>
               <div className={s.line}>
@@ -49,7 +49,7 @@ export function Attendance({
                 <ActionButton
                   path={"registrations/" + data.ticket.id}
                   method="DELETE"
-                  disabled={data.ticket.inside}
+                  disabled={data.ticket.inside || data.visit?.inside}
                   className="btn outline"
                   onClick={() => {
                     setCopied(false);

@@ -1,8 +1,12 @@
 export const ports = {
+  events: 4003,
+  schedules: 4004,
   registrations: 4005,
   checkins: 4006,
   venues: 4007,
   crowd: 4008,
+  exhibitors: 4009,
+  recommendations: 4010,
   judging: 4011,
   awards: 4012,
   notifications: 4013,
@@ -24,7 +28,10 @@ export type Actor = Scope & {
 export type Hall = { id: string; name: string; capacity: number };
 export type Action = "entry" | "exit" | "zone-enter" | "zone-exit";
 export const producers = {
+  "project.published": "exhibitor-service",
   "event.published": "event-service",
+  "event.updated": "event-service",
+  "event.cancelled": "event-service",
   "registration.confirmed": "registration-service",
   "registration.cancelled": "registration-service",
   "visitor.checked_in": "checkin-service",
@@ -36,6 +43,7 @@ export const producers = {
 } as const;
 export type Topic = keyof typeof producers;
 export const subscriptions: Partial<Record<Route, Topic[]>> = {
+  recommendations: ["project.published","event.published","event.updated","event.cancelled"],
   registrations: ["visitor.checked_out"],
   crowd: [
     "visitor.zone_entered",
@@ -61,6 +69,16 @@ export const subscriptions: Partial<Record<Route, Topic[]>> = {
   awards: ["evaluation.submitted"],
 };
 export type Payload = Scope & {
+  title?: string;
+  summary?: string;
+  category?: string;
+  tags?: string[];
+  coverImageUrl?: string | null;
+  publishedAt?: string;
+  startsAt?: string;
+  endsAt?: string;
+  capacity?: number;
+  status?: string;
   visitorId?: string;
   registrationId?: string;
   scanId?: string;

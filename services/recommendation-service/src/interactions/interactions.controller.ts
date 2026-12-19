@@ -16,6 +16,6 @@ export class InteractionsController {
   @Post()
   @HttpCode(201)
   record(@CurrentUser() user: AuthUser, @Body() dto: CreateInteractionDto) {
-    return this.interactions.record(user.sub, dto);
+    return this.interactions.record(user.sub, dto,new Date(),user.eventId);
   }
 }

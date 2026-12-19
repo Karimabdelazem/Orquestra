@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
 
 // CUSTOM PIPE: event ids are owned by Omar's event-service. They are either a 24-char hex id
 // or a readable seed id like "evt-deepminds-2026". Anything else → 400 INVALID_EVENT_ID.
-export const EVENT_ID_PATTERN = /^(?:[a-f\d]{24}|evt-[a-z0-9]+(?:-[a-z0-9]+)*)$/i;
+export const EVENT_ID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 @Injectable()
 export class ParseEventIdPipe implements PipeTransform<string | undefined, string | undefined> {

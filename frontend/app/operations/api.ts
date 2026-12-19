@@ -100,15 +100,16 @@ export async function snapshot(token: string, role: Role): Promise<Snapshot> {
 }
 
 export type AccountWorkspace = {
-  context:Catalog & {organizationId:string;organizationName:string;eventId:string;role:Role;capacity:number;testWorkspace:true};
+  context:Catalog & {organizationId:string;organizationName:string;eventId:string;role:Role;capacity:number;testWorkspace:boolean;eventTitle?:string;eventStatus?:string};
   data:Snapshot;
 };
 export class WorkspaceError extends Error {
   constructor(public status:number,code:string){super(code);}
 }
-export async function accountApi<T>(organizationId:string,path:string,method="GET",body?:unknown):Promise<T>{
+export function operationsRoot(organizationId:string,eventId?:string){return "/api/identity/ops-workspace/"+encodeURIComponent(organizationId)+(eventId?"/events/"+encodeURIComponent(eventId):"");}
+export async function accountApi<T>(organizationId:string,path:string,method="GET",body?:unknown,eventId?:string):Promise<T>{
   let r:Response;
-  try{r=await fetch("/api/identity/ops-workspace/"+encodeURIComponent(organizationId)+"/"+path,{
+  try{r=await fetch(operationsRoot(organizationId,eventId)+"/"+path,{
     method,cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(30000),
     ...(body!==undefined?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})
   });}catch{throw new WorkspaceError(503,"SERVICE_UNAVAILABLE");}

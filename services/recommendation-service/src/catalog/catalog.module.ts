@@ -5,7 +5,7 @@ import { InternalController } from './internal.controller';
 
 @Module({
   controllers: [InternalController],
-  providers: [CatalogService, RabbitConsumer],
+  providers: [CatalogService],
   exports: [CatalogService],
 })
 export class CatalogModule {}

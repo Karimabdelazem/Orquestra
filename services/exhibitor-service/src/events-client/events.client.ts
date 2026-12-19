@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigService } from '../../../../packages/transport/src/exhibition-config';
 
 /** The fields of Omar's GET /events/:id that this service relies on (see docs/contracts). */
 export interface EventSummary {
@@ -42,6 +42,20 @@ export class EventsClient {
       throw new ServiceUnavailableException({ code: 'EVENTS_UNAVAILABLE', message: `event-service answered ${res.status}` });
     }
     return (await res.json()) as EventSummary;
+  }
+
+  async publicEventIds():Promise<string[]> {
+    const ids:string[]=[];
+    for(const status of ["published","completed"]) {
+      for(let page=1;;page++){
+        const r=await fetch(this.baseUrl+"/events?status="+status+"&limit=100&page="+page,{signal:AbortSignal.timeout(this.timeoutMs)}).catch(()=>null);
+        if(!r?.ok)throw new ServiceUnavailableException("EVENTS_UNAVAILABLE");
+        const result=await r.json() as {data:EventSummary[];meta:{pages:number}};
+        ids.push(...result.data.map(event=>event.id));
+        if(page>=result.meta.pages)break;
+      }
+    }
+    return ids;
   }
 
   /** Used before a project is submitted: the event must exist and be published (open for exhibitors). */

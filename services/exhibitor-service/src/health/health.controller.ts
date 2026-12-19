@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,10 +12,11 @@ export class HealthController {
   @Public()
   @Get()
   async check() {
+    if(!await this.prisma.ping()) throw new ServiceUnavailableException("DATABASE_UNAVAILABLE");
     return {
       status: 'ok',
       service: process.env.SERVICE_NAME ?? 'exhibitor-service',
-      database: (await this.prisma.ping()) ? 'up' : 'down',
+      database: 'up',
       uptimeSeconds: Math.round(process.uptime()),
     };
   }

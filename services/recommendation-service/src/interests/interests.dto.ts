@@ -7,8 +7,8 @@ const clean = ({ value }: { value: unknown }) =>
 
 export class UpdateInterestsDto {
   @ApiProperty({ example: ['ai', 'health'] }) @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) @MaxLength(60, { each: true }) @Transform(clean)
-  categories: string[];
+  categories!: string[];
 
   @ApiProperty({ example: ['accessibility', 'iot'] }) @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(30, { each: true }) @Transform(clean)
-  tags: string[];
+  tags!: string[];
 }

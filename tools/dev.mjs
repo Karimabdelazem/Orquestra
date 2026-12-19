@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync, realpathSync } from "node:fs";
@@ -7,7 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const windows = process.platform === "win32";
-const ports = [3000, 4000, 4001, 4002, 4005, 4006, 4007, 4008, 4011, 4012, 4013, 4014];
+const ports = [3000, 4000, 4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011, 4012, 4013, 4014];
 
 // Pass DB/signing secrets only to the process that needs them.
 export function cleanEnvironment(source = process.env) {
@@ -108,9 +109,17 @@ async function main() {
   const { prepareAuthDev } = await import("./neon-auth.mjs");
   const { prepareOrganizationsDev } = await import("./neon-organizations.mjs");
   console.log("Checking Neon operations databases and building backend...");
+  const {preparePlanningDev}=await import("./neon-planning.mjs");
+  let planning;
+  try{planning=await preparePlanningDev();}catch{throw new Error("Planning setup required: node tools/neon-planning.mjs connect, then deploy.");}
+  const {prepareExhibitionsDev}=await import("./neon-exhibitions.mjs");
+  let exhibitions;
+  try{exhibitions=await prepareExhibitionsDev();}catch{throw new Error("Exhibitions setup required: node tools/neon-exhibitions.mjs connect, then deploy.");}
+  const revalidateSecret=randomBytes(32).toString("hex");
   let operations, auth, organizations;
   try {
-    operations = await prepareOperationsDev({...base, ORQ_IDENTITY_WORKSPACE:"1"});
+    operations = await prepareOperationsDev({...base, ORQ_IDENTITY_WORKSPACE:"1",...planning,...exhibitions, REVALIDATE_SECRET:revalidateSecret, FRONTEND_REVALIDATE_URL:"http://127.0.0.1:3000/api/revalidate"});
+    operations.health.push({port:4003,path:"/health"},{port:4004,path:"/health"},{port:4009,path:"/health"},{port:4010,path:"/health"});
   } catch {
     throw new Error("Operations preparation failed. Run node tools/neon-operations.mjs check and check the existing backend build.");
   }
@@ -129,10 +138,10 @@ async function main() {
   const frontend = {
     name: "Next.js development server",
     args: [join(root, "frontend/node_modules/next/dist/bin/next"), "dev", "-H", "127.0.0.1", "-p", "3000"],
-    cwd: join(root, "frontend"), env: base, health: [{port: 3000, path: "/"}],
+    cwd: join(root, "frontend"), env: {...base,REVALIDATE_SECRET:revalidateSecret}, health: [{port: 3000, path: "/"}],
   };
   await startStack([operations, auth, organizations, frontend], { onReady: () => {
-    console.log("\nREADY Orquestra | 10 microservices + gateway + Next.js");
+    console.log("\nREADY Orquestra | 14 microservices + gateway + Next.js");
     console.log("Website: http://localhost:3000");
     console.log("Auth Swagger: http://127.0.0.1:4001/docs");
     console.log("The Operations link printed above is private. Press Ctrl+C to stop the stack.\n");

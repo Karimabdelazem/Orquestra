@@ -1,3 +1,13 @@
-'use client';
-import {useLocale} from '@/lib/locale';import {PublicNav,Footer} from '@/components/public-nav';import {useDemo} from '@/lib/store';import {Badge} from '@/components/ui';import {CalendarDays,MapPin,ArrowUpRight,Search} from 'lucide-react';import {useRouter} from 'next/navigation';import {useState} from 'react';
-export default function PublicEvents(){const {t}=useLocale();const {state,setRole,setEventId}=useDemo();const [q,setQ]=useState('');const router=useRouter();const events=state.events.filter(e=>e.status==='Published'&&(`${e.name} ${t(e.type)}`).toLowerCase().includes(q.toLowerCase()));return <><PublicNav/><main className="wrap section-space" id="main-content"><div className="eyebrow">{t("THE EVENT CALENDAR")}</div><h1 className="display-heading">{t("Find your next")}<br/>{t("experience.")}</h1><p className="muted">{t("Explore published demo events and reserve your pass.")}</p><label className="search public-search"><Search size={19}/><input aria-label={t("Search events")} placeholder={t("Search events")} value={q} onChange={e=>setQ(e.target.value)}/></label><div className="public-event-grid">{events.map((e,i)=><article className="public-event" key={e.id}><div className={`event-poster poster-${i%3}`}><span>ORQ / 0{i+1}</span><strong>{e.name}</strong><small>{t(e.type)}</small></div><div className="event-body"><Badge tone="positive">{t("Registration open")}</Badge><h2>{e.name}</h2><p>{t(e.description)}</p><p className="meta"><CalendarDays size={16}/>{e.date} <MapPin size={16}/>{t(e.venue)}</p><button className="btn primary" onClick={()=>{setEventId(e.id);setRole('Visitor');router.push('/workspace/attendance')}}>{t("View & register")} <ArrowUpRight size={16}/></button></div></article>)}</div>{!events.length&&<p>{t("No matching events.")}</p>}</main><Footer/></>}
+import {PublicEvents} from "@/components/public-events";
+import type {PlannedEvent,PageResult} from "@/lib/planning-client";
+
+// Public data only. Revalidate server-rendered list every minute.
+export const revalidate=60;
+export default async function Page(){
+ let initial:PageResult<PlannedEvent>|undefined;
+ try{
+   const r=await fetch("http://127.0.0.1:4000/api/v1/events?limit=12",{next:{revalidate:60},signal:AbortSignal.timeout(3500),redirect:"error"});
+   if(r.ok)initial=await r.json();
+ }catch{/* The client retries if the API was unavailable during prerendering. */}
+ return <PublicEvents initial={initial}/>;
+}

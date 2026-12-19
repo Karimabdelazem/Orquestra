@@ -10,7 +10,10 @@
     "emitDecoratorMetadata": true,
     "rootDir": ".",
     "outDir": "dist",
-    "types": ["node", "jest"],
+    "types": [
+      "node",
+      "jest"
+    ],
     "noEmitOnError": true
   },
   "include": [
@@ -21,8 +24,6 @@
   ],
   "exclude": [
     "node_modules",
-    "dist",
-    "services/exhibitor-service",
-    "services/recommendation-service"
+    "dist"
   ]
 }

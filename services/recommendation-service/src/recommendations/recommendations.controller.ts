@@ -18,7 +18,7 @@ export class RecommendationsController {
   @Get()
   @ApiOperation({ summary: 'My personal "For you" list – each item has a score and readable reasons' })
   forMe(@CurrentUser() user: AuthUser, @Query() q: RecommendationsQueryDto) {
-    return this.recs.forUser(user.sub, q.eventId, q.limit);
+    return this.recs.forUser(user.sub, user.eventId, q.limit);
   }
 
   @Public()

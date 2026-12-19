@@ -24,10 +24,10 @@ export function ProjectArt({ index, label }: { index: number; label: string }) {
 }
 
 /** One project in the shared project-card style; links to its public ISR page. */
-export function ProjectTile({ project, index, status, footer }: { project: TileProject; index: number; status?: ReactNode; footer?: ReactNode }) {
+export function ProjectTile({ project, index, status, footer, onView }: { project: TileProject; index: number; status?: ReactNode; footer?: ReactNode; onView?:()=>void }) {
   const { t } = useLocale();
   return (
-    <Link href={`/projects/${project.id}`} className="ex-card-link">
+    <div className="ex-card-link">
       <article className="project-card">
         <ProjectArt index={index} label={t('ORQ / EXHIBITION')} />
         <div className="project-body">
@@ -35,12 +35,12 @@ export function ProjectTile({ project, index, status, footer }: { project: TileP
             <Badge>{categoryLabel(project.category)}</Badge>
             {status}
           </div>
-          <h3>{project.title}</h3>
+          <h3><Link href={`/projects/${project.id}`} onClick={onView}>{project.title}</Link></h3>
           {project.summary && <p>{project.summary}</p>}
           <div className="ex-tags">{project.tags.slice(0, 4).map((tag) => <span key={tag} className="ex-tag"><bdi>#{tag}</bdi></span>)}</div>
           {footer}
         </div>
       </article>
-    </Link>
+    </div>
   );
 }

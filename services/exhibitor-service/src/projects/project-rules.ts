@@ -47,7 +47,7 @@ export function isOrganizer(user?: AuthUser): boolean {
 
 /** Organizers act only on projects of their own organization; admins act everywhere. */
 export function canManage(user: AuthUser | undefined, project: { organizationId?: string | null }): boolean {
-  if (isAdmin(user)) return true;
+  if (user?.eventId && user.eventId !== (project as {eventId?:string}).eventId) return false;
   return isOrganizer(user) && !!user?.organizationId && user.organizationId === project.organizationId;
 }
 
@@ -61,7 +61,7 @@ export function assertCanManage(user: AuthUser, project: { organizationId?: stri
 }
 
 export function isOwner(user: AuthUser | undefined, project: { ownerId: string }): boolean {
-  return !!user && user.sub === project.ownerId;
+  return !!user && user.sub === project.ownerId && (!user.eventId || user.eventId === (project as {eventId?:string}).eventId);
 }
 
 /** Who may see a project: everybody once published; before that only its owner and the event's organizers. */

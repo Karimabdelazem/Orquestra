@@ -1,3 +1,5 @@
+import { PrismaService } from "./prisma/prisma.service";
+import { ConnectBus, rabbit, outbox } from "../../../packages/transport/src/events";
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -19,7 +21,7 @@ export function configureApp(app: import('@nestjs/common').INestApplication, ser
   app.useGlobalFilters(new HttpErrorFilter());
 }
 
-async function bootstrap() {
+export async function start(connect:ConnectBus=rabbit) {
   const serviceName = process.env.SERVICE_NAME ?? 'exhibitor-service';
   // rawBody: true → the GitHub webhook can verify its HMAC signature over the exact bytes GitHub sent.
   const app = await NestFactory.create(AppModule, { rawBody: true });
@@ -34,8 +36,15 @@ async function bootstrap() {
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
 
   const port = Number(process.env.PORT ?? 4009);
-  await app.listen(port, '0.0.0.0');
+  await app.init();
+  const bus=await connect("exhibitors");
+  await app.listen(port, '127.0.0.1');
+  const db=app.get(PrismaService);
+  const flush=outbox(()=>db.outbox.findMany({take:50,orderBy:{createdAt:"asc"}}),id=>db.outbox.delete({where:{id}}));
+  let running=false;
+  const timer=setInterval(async()=>{if(running)return;running=true;try{await flush(bus);}catch{console.warn("Exhibitor outbox pending");}finally{running=false;}},500);
   console.log(`${serviceName} listening on :${port} (Swagger at /docs)`);
+  return async()=>{clearInterval(timer);await bus.close();await app.close();};
 }
 
-if (require.main === module) void bootstrap();
+if (require.main === module) void start();

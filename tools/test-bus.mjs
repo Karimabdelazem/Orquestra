@@ -11,6 +11,7 @@ export const localBus = async (route, consume) => {
       for (const [name, topics] of Object.entries(subscriptions)) {
         if (!topics.includes(m.type)) continue;
         const handle = handlers.get(name);
+        if (!handle && name==="recommendations" && process.env.ORQ_EXHIBITIONS!=="1") continue;
         if (!handle) throw Error("Consumer unavailable");
         const event = parse(JSON.stringify(m), name);
         await handle(event);

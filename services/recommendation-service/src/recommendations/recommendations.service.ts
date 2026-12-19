@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { CatalogProject, Prisma } from '../generated/prisma/client';
+import type { CatalogProject, Prisma } from '@orq-db/recommendation';
 import { CatalogService } from '../catalog/catalog.service';
 import { InteractionsService } from '../interactions/interactions.service';
 import { InterestsService } from '../interests/interests.service';

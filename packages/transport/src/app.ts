@@ -2,10 +2,11 @@ import "reflect-metadata";
 import { Controller, Get, Module, Type, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import { ports, Route, Scope } from "../../shared-contracts/src";
+import { ports, Route, Scope, Topic } from "../../shared-contracts/src";
 import { Errors, Guard, required } from "./http";
+import { RequestTimingInterceptor } from "./timing";
 import { Bus, ConnectBus, Handler, rabbit } from "./events";
-export async function invalidate(s: Scope) {
+export async function invalidate(s: Scope & {visitorId?:string}, topic?: Topic) {
   await fetch("http://127.0.0.1:4000/internal/change", {
     method: "POST",
     headers: {
@@ -15,6 +16,8 @@ export async function invalidate(s: Scope) {
     body: JSON.stringify({
       eventId: s.eventId,
       organizationId: s.organizationId,
+      topic,
+      visitorId: s.visitorId,
     }),
     signal: AbortSignal.timeout(800),
   }).catch(() => {});
@@ -45,6 +48,7 @@ export async function startService<T extends { $connect: () => Promise<void> }>(
     logger: ["error", "warn"],
     abortOnError: false,
   });
+  app.useGlobalInterceptors(new RequestTimingInterceptor());
   app.useGlobalGuards(new Guard());
   app.useGlobalFilters(new Errors());
   app.useGlobalPipes(
@@ -72,7 +76,7 @@ export async function startService<T extends { $connect: () => Promise<void> }>(
           handle
             ? async (m) => {
                 await handle(m);
-                await invalidate(m.data);
+                await invalidate(m.data, m.type);
               }
             : undefined,
         )

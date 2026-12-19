@@ -1,5 +1,6 @@
 // Mirror of the five roles in the Orquestra documentation. Move to packages/shared-contracts.
 export enum Role {
+  Staff = 'staff',
   Admin = 'admin',
   Organizer = 'organizer',
   Visitor = 'visitor',
@@ -12,4 +13,5 @@ export interface AuthUser {
   email?: string;
   roles: Role[];
   organizationId?: string;
+  eventId?: string;
 }

@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { Role } from '../common/roles';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AuthUser, Role } from '../common/roles';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto, ListCategoriesQueryDto } from './dto/category.dto';
 
@@ -23,7 +24,8 @@ export class CategoriesController {
 
   @Post()
   @Roles(Role.Organizer, Role.Admin)
-  create(@Body() dto: CreateCategoryDto) {
+  create(@Body() dto: CreateCategoryDto,@CurrentUser() user:AuthUser) {
+    if(dto.eventId!==user.eventId) throw new ForbiddenException("EVENT_SCOPE");
     return this.categories.create(dto);
   }
 }

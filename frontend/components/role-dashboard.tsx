@@ -3,7 +3,7 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {ArrowUpRight,Bell,Building2,CheckCircle2,ClipboardCheck,Clock3,LayoutGrid,LogOut,MapPin,RefreshCw,ScanLine,Settings2,Ticket,Trophy,Users,UserRound, type LucideIcon} from "lucide-react";
+import {ArrowUpRight,Bell,CalendarDays,Building2,CheckCircle2,ClipboardCheck,Clock3,LayoutGrid,LogOut,MapPin,RefreshCw,ScanLine,Settings2,Ticket,Trophy,Users,UserRound, type LucideIcon} from "lucide-react";
 import {BrandLink} from "./ui";
 import {LanguageSwitch} from "./language-switch";
 import {useLocale} from "@/lib/locale";
@@ -68,18 +68,21 @@ function roleMetrics(role:Role,data:Snapshot,tr:Translate):Metric[]{
   ];
   return [{label:tr("Halls","القاعات"),value:data.zones.length,icon:MapPin},{label:tr("Total booths","إجمالي الأجنحة"),value:boothCount,icon:LayoutGrid},{label:tr("Results","النتائج"),value:data.board?.published?tr("Published","منشورة"):tr("Not published","غير منشورة"),icon:Trophy},notice];
 }
-export function RoleDashboard(){
+export type DashboardIdentity = {account:Pick<Account,"id"|"name"|"platformRole">;organizations:Organization[]};
+export function RoleDashboard({identityAtRender}:{identityAtRender?:DashboardIdentity}={}){
   const {locale}=useLocale(),ar=locale==="ar";
   const tr:Translate=(en,arabic)=>ar?arabic:en;
   const router=useRouter();
-  const [account,setAccount]=useState<Account|null>(null),[orgs,setOrgs]=useState<Organization[]>([]);
-  const [selected,setSelected]=useState(""),[generation,setGeneration]=useState(0);
-  const [initial,setInitial]=useState(true),[loading,setLoading]=useState(false),[loggingOut,setLoggingOut]=useState(false);
+  const [account,setAccount]=useState<DashboardIdentity["account"]|null>(identityAtRender?.account??null),[orgs,setOrgs]=useState<Organization[]>(identityAtRender?.organizations??[]);
+  const [selected,setSelected]=useState(identityAtRender?.organizations[0]?.id??""),[generation,setGeneration]=useState(0);
+  const [initial,setInitial]=useState(!identityAtRender),[loading,setLoading]=useState(false),[loggingOut,setLoggingOut]=useState(false);
   const [identityError,setIdentityError]=useState<unknown>(null),[snapshotError,setSnapshotError]=useState<unknown>(null);
   const [snapshot,setSnapshot]=useState<AccountWorkspace|null>(null);
   const [identityReload,setIdentityReload]=useState(0);
   useEffect(()=>{
-    let active=true;setInitial(true);setIdentityError(null);
+    let active=true;
+    if(identityReload>0||!identityAtRender)setInitial(true);
+    setIdentityError(null);
     Promise.all([identity<Account>("users/me"),identity<Organization[]>("organizations")])
       .then(([me,list])=>{
         if(!active)return;
@@ -91,7 +94,7 @@ export function RoleDashboard(){
         setIdentityError(e);
       }).finally(()=>{if(active)setInitial(false);});
     return()=>{active=false;};
-  },[router,identityReload]);
+  },[router,identityReload,identityAtRender]);
   useEffect(()=>{
     if(!selected||!account||initial)return;
     let active=true;
@@ -129,6 +132,8 @@ export function RoleDashboard(){
     {initial?<div className={s.wait} role="status"><Rhythm/>{tr("Loading your dashboard","جاري تحميل لوحة التحكم")}</div>:!account?<section className={s.wait}><p role="alert">{identityMessage(identityError,ar)}</p><button className="btn outline" onClick={()=>setIdentityReload(n=>n+1)}>{tr("Retry","حاول مجدداً")}</button><Link href="/login">{tr("Sign in","تسجيل الدخول")}</Link></section>:<>
       <div className={s.heading}><div><h1>{tr("Your dashboard","لوحة تحكمك")}</h1><p>{tr("Welcome,","أهلاً،")} {account.name}</p></div><span className={s.identity}><UserRound size={16}/>{admin?tr("Administrator","مدير النظام"):tr("My organizations","مؤسساتي")} · {orgs.length}</span></div>
       {identityError&&<p className={s.error} role="alert">{identityMessage(identityError,ar)}</p>}
+      {(admin||orgs.some(o=>o.role==="Organizer"))&&<Link className={s.manage} href={"/planning"+(selected?"?organization="+selected:"")}><div><CalendarDays size={21}/><span><strong>{tr("Event planning","تخطيط الفعاليات")}</strong><small>{tr("Create events, sessions and publish the agenda","أنشئ الفعاليات والجلسات وانشر الجدول")}</small></span></div><ArrowUpRight size={22}/></Link>}
+      <Link className={s.manage} href="/events"><div><CalendarDays size={21}/><span><strong>{tr("Browse published events","تصفح الفعاليات المنشورة")}</strong><small>{tr("Open the real event workspace and agenda","افتح مساحة الفعالية الحقيقية والجدول")}</small></span></div><ArrowUpRight size={22}/></Link>
       {admin&&<Link className={s.manage} href="/admin"><div><Settings2 size={21}/><span><strong>{tr("System administration","إدارة النظام")}</strong><small>{tr("Users, organizations, invitations and permissions","المستخدمون والمؤسسات والدعوات والصلاحيات")}</small></span></div><ArrowUpRight size={22}/></Link>}
       {!orgs.length?<section className={s.empty}><Building2 size={38}/><h2>{admin?tr("Create your first organization","أنشئ أول مؤسسة"):tr("Join an organization","انضم لمؤسسة")}</h2><p>{admin?tr("Create an organization to start event operations.","أنشئ مؤسسة لتبدأ عمليات الفعاليات."):tr("Use an invitation code from the administrator to access your event workspace.","استخدم كود دعوة من مدير النظام للوصول لمساحة الفعالية.")}</p><Link className="btn primary" href={admin?"/admin":"/account"}>{admin?tr("Open administration","افتح الإدارة"):tr("My account & invitation","حسابي وكود الدعوة")}</Link></section>:<>
         <section className={s.banner}><div className={s.bannerText}><span className={s.eyebrow}><Building2 size={17}/>{tr("Organization","المؤسسة")}</span><h2>{org?.name??tr("Select an organization","اختار مؤسسة")}</h2>{current?<span className={s.role}>{roleName(current.context.role,tr)}</span>:null}<p>{tr("Test event · real operation records","فعالية اختبار · سجلات عمليات حقيقية")}</p></div>

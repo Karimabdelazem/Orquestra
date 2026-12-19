@@ -431,7 +431,7 @@ export async function prepareOperationsDev(baseEnv) {
   run(["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"]);
   const { folder, env: localSecrets } = secrets();
   const env = { ...baseEnv, ...localSecrets };
-  for (const name of services) env[key(name)] = settings[name].pooled;
+  for (const name of services) env[key(name)] = settings[name].direct;
   return {
     name: "Operations",
     args: [join(root, "tools/start.mjs"), "--local-bus"],

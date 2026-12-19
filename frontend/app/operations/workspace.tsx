@@ -17,6 +17,9 @@ import { Attendance } from "./attendance";
 import { Venues } from "./venues";
 import { validSection } from "@/lib/operations-sections";
 import { VisitorHalls } from "./visitor-halls";
+import { useAttendanceLive } from "./attendance-live";
+import { useNotificationPoll } from "./notification-poll";
+import { useEvaluationStream } from "./evaluation-stream";
 import { Evaluation } from "./evaluation";
 import { Communication } from "./communication";
 import { Logo } from "@/components/ui";
@@ -119,7 +122,7 @@ const words: Record<string, [string, string]> = {
     "في خدمة واقفة. جرّب تاني بعد شوية.",
   ],
 };
-export function Operations({organizationId,initialSection}:{organizationId?:string;initialSection?:string}) {
+export function Operations({organizationId,initialSection,eventId}:{organizationId?:string;initialSection?:string;eventId?:string}) {
   const { tr, t, ar } = useCopy();
   const [demo, setDemo] = useState<Demo>();
   const [context,setContext]=useState<AccountWorkspace["context"]>();
@@ -178,7 +181,7 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
       if(source!=="poll")setRefreshing(true);
       try {
         if(organizationId){
-          const next=await accountApi<AccountWorkspace>(organizationId,"snapshot");
+          const next=await accountApi<AccountWorkspace>(organizationId,"snapshot","GET",undefined,eventId);
           if(n!==rev.current)return false;
           if(!initialSectionApplied.current){initialSectionApplied.current=true;setTab(validSection(next.context.role,initialSection));}
           else if(next.context.role!==role)setTab("home");
@@ -201,7 +204,7 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
         if (n === rev.current) setRefreshing(false);
       }
     },
-    [token, role, organizationId, initialSection],
+    [token, role, organizationId, initialSection,eventId],
   );
   useEffect(() => {
     void refresh("initial");
@@ -238,7 +241,7 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
     setPending({ path, method, phase: "sending" });
     setResult("");
     try {
-      if(organizationId)await accountApi(organizationId,path,method,body);
+      if(organizationId)await accountApi(organizationId,path,method,body,eventId);
       else await api(token!,path,method,body);
       setPending({ path, method, phase: "syncing" });
       deferredRefresh.current = false;
@@ -273,6 +276,15 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
   const unread = data?.notices.filter((n) => !n.read).length ?? 0;
   const showHall = tab === "venue" || ((admin||role==="Exhibitor") && tab === "home"),
     showAwards = tab === "judging" || (role === "Judge" && tab === "home");
+  const evaluationEnabled=real&&admin&&showAwards&&Boolean(context);
+  const syncEvaluation=useCallback(()=>refresh("socket"),[refresh]);
+  const evaluationStatus=useEvaluationStream(organizationId,evaluationEnabled,syncEvaluation,eventId);
+  const evaluationLive=evaluationStatus==="live";
+  const inboxEnabled=real&&tab==="inbox"&&Boolean(context);
+  const inboxStatus=useNotificationPoll(organizationId,inboxEnabled,syncEvaluation,eventId);
+  const attendanceEnabled=real&&role==="Visitor"&&tab==="home"&&Boolean(context);
+  const attendanceStatus=useAttendanceLive(organizationId,attendanceEnabled,socketLoaded,syncEvaluation,eventId);
+  const activeLive=live||evaluationLive||(inboxEnabled&&inboxStatus==="live")||(attendanceEnabled&&attendanceStatus==="live");
   // Keep the authenticated floor plan current without busying the interface.
   // No overlap with writes, and no polling while the document is hidden.
   useEffect(()=>{
@@ -306,7 +318,7 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
   ];
   return (
     <main id="main-content" className={s.page}>
-      {!real&&demo && (
+      {((!real&&demo)||attendanceEnabled) && (
         <Script
           src={base + "/socket.io/socket.io.js"}
           onReady={() => setSocketLoaded(true)}
@@ -343,11 +355,11 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
         <div>
           <div className={s.kicker}>
             <Radio size={16} />
-            {real?tr("TEST WORKSPACE / AUTHENTICATED","مساحة اختبار / جلسة حقيقية"):tr("LOCAL SESSION  /  OPERATIONS","جلسة محلية  /  إدارة الفعالية")}
+            {real?(eventId?tr("EVENT OPERATIONS","عمليات الفعالية"):tr("TEST WORKSPACE / AUTHENTICATED","مساحة اختبار / جلسة حقيقية")):tr("LOCAL SESSION  /  OPERATIONS","جلسة محلية  /  إدارة الفعالية")}
           </div>
-          <h1>{real?(context?.organizationName||tr("Organization workspace","مساحة عمل المؤسسة")):"Deep Minds"}</h1>
+          <h1>{real?(context?.eventTitle||context?.organizationName||tr("Organization workspace","مساحة عمل المؤسسة")):"Deep Minds"}</h1>
           <span>
-            {real?tr("Isolated test event · Sample projects · Capacity 100","فعالية اختبار معزولة · مشاريع تجريبية · السعة 100"):<>{tr("Student project exhibition","معرض مشاريع الطلبة")} · {tr("University campus","الحرم الجامعي")}</>}
+            {real?(eventId?tr("Capacity","السعة")+" "+(context?.capacity??"—")+" · "+(context?.eventStatus??""):tr("Isolated test event · Sample projects · Capacity 100","فعالية اختبار معزولة · مشاريع تجريبية · السعة 100")):<>{tr("Student project exhibition","معرض مشاريع الطلبة")} · {tr("University campus","الحرم الجامعي")}</>}
           </span>
         </div>
         <svg viewBox="0 0 360 180" aria-hidden="true" className={s.art}>
@@ -405,9 +417,9 @@ export function Operations({organizationId,initialSection}:{organizationId?:stri
               ))}
             </nav>
             <div className={s.line}>
-              <span className={s.live}>
-                {live ? <Wifi size={17} /> : <WifiOff size={17} />}
-                {live ? tr("Live", "مباشر") : real&&showHall?tr("Auto refresh","تحديث تلقائي"):tr("Manual", "يدوي")}
+              <span className={s.live} role="status">
+                {activeLive ? <Wifi size={17} /> : <WifiOff size={17} />}
+                {inboxEnabled ? (inboxStatus==="live"?tr("Live · Long polling","مباشر · Long polling"):inboxStatus==="offline"?tr("Long polling · reconnecting","Long polling · إعادة الاتصال"):tr("Long polling · connecting","Long polling · جاري الاتصال")) : attendanceEnabled ? (attendanceStatus==="live"?tr("Live · WebSocket","مباشر · WebSocket"):attendanceStatus==="offline"?tr("WebSocket · reconnecting","WebSocket · إعادة الاتصال"):tr("WebSocket · connecting","WebSocket · جاري الاتصال")) : evaluationEnabled ? (evaluationLive ? tr("Live · SSE", "مباشر · SSE") : evaluationStatus==="offline"?tr("SSE · reconnecting", "SSE · إعادة الاتصال"):tr("SSE · connecting", "SSE · جاري الاتصال")) : live ? tr("Live", "مباشر") : real&&showHall?tr("Auto refresh","تحديث تلقائي"):tr("Manual", "يدوي")}
               </span>
               <button
                 className={s.icon}

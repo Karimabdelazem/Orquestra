@@ -3,14 +3,13 @@
 // it keeps its own read-model copies, filled from messages (project.published, event.*).
 
 generator client {
-  provider            = "prisma-client"
-  output              = "../src/generated/prisma"
-  moduleFormat        = "cjs"
-  importFileExtension = ""
+  provider = "prisma-client-js"
+  output = "../../../node_modules/@orq-db/recommendation"
 }
 
 datasource db {
   provider = "postgresql"
+  url = env("RECOMMENDATION_URL")
 }
 
 enum InteractionType {

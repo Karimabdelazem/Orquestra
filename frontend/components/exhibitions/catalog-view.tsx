@@ -11,7 +11,7 @@ import { ProjectTile } from './project-tile';
  * Filters run in the browser over the list the server rendered, so the ISR page itself stays
  * static and cacheable while search and category chips still react instantly.
  */
-export function CatalogView({ projects, categories, unavailable }: { projects: ApiProject[]; categories: ApiCategory[]; unavailable?: boolean }) {
+export function CatalogView({ projects, categories, unavailable, onView }: { projects: ApiProject[]; categories: ApiCategory[]; unavailable?: boolean; onView?:(id:string)=>void }) {
   const { t } = useLocale();
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('all');
@@ -38,7 +38,7 @@ export function CatalogView({ projects, categories, unavailable }: { projects: A
         ))}
       </div>
       {shown.length ? (
-        <div className="project-grid">{shown.map((p, i) => <ProjectTile key={p.id} project={p} index={i} />)}</div>
+        <div className="project-grid">{shown.map((p, i) => <ProjectTile key={p.id} project={p} index={i} onView={onView?()=>onView(p.id):undefined}/>)}</div>
       ) : (
         <Empty>{t('No matching projects.')}</Empty>
       )}

@@ -1,3 +1,5 @@
+import { CatalogService } from "./catalog/catalog.service";
+import { ConnectBus, rabbit, outbox } from "../../../packages/transport/src/events";
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -19,7 +21,7 @@ export function configureApp(app: import('@nestjs/common').INestApplication, ser
   app.useGlobalFilters(new HttpErrorFilter());
 }
 
-async function bootstrap() {
+export async function start(connect:ConnectBus=rabbit) {
   const serviceName = process.env.SERVICE_NAME ?? 'recommendation-service';
   const app = await NestFactory.create(AppModule);
   configureApp(app, serviceName);
@@ -33,8 +35,11 @@ async function bootstrap() {
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swagger));
 
   const port = Number(process.env.PORT ?? 4010);
-  await app.listen(port, '0.0.0.0');
+  await app.init();
+  const bus=await connect("recommendations",async m=>{await app.get(CatalogService).handle(m);});
+  await app.listen(port, '127.0.0.1');
   console.log(`${serviceName} listening on :${port} (Swagger at /docs)`);
+  return async()=>{await bus.close();await app.close();};
 }
 
-if (require.main === module) void bootstrap();
+if (require.main === module) void start();

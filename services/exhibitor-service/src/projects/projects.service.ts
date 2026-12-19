@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConfigService } from '../../../../packages/transport/src/exhibition-config';
 import { randomBytes } from 'crypto';
-import type { Prisma } from '../generated/prisma/client';
+import type { Prisma } from '@orq-db/exhibitor';
 import { AuthUser } from '../common/roles';
 import { slugify } from '../common/slug';
 import { CategoriesService } from '../categories/categories.service';
@@ -27,16 +27,19 @@ export class ProjectsService {
     private readonly publisher: EventsPublisher,
     config: ConfigService,
   ) {
-    const port = config.get('PORT') ?? 4009;
-    this.publicBaseUrl = (config.get<string>('PUBLIC_BASE_URL') ?? `http://localhost:${port}`).replace(/\/+$/, '');
+    this.publicBaseUrl = (config.get<string>('PUBLIC_BASE_URL') ?? `http://localhost:4000/api/v1`).replace(/\/+$/, '');
   }
 
   async create(dto: CreateProjectDto, user: AuthUser): Promise<ProjectResponse> {
+    if(dto.eventId!==user.eventId) throw new ForbiddenException("EVENT_SCOPE");
+    const event=await this.events.requirePublishedEvent(dto.eventId);
+    if(event.organizationId!==user.organizationId) throw new ForbiddenException("EVENT_SCOPE");
     const category = slugify(dto.category);
     await this.categories.assertCategoryAllowed(dto.eventId, category);
     const created = await this.prisma.project.create({
       data: {
         eventId: dto.eventId,
+        organizationId:event.organizationId,
         ownerId: user.sub,
         title: dto.title,
         summary: dto.summary,
@@ -57,7 +60,13 @@ export class ProjectsService {
   /** Public catalog: published projects only. */
   async findPublished(query: ListProjectsQueryDto) {
     const where: Prisma.ProjectWhereInput = { status: ProjectStatus.Published };
-    if (query.eventId) where.eventId = query.eventId;
+    if (query.eventId) {
+      const event=await this.events.getEvent(query.eventId);
+      where.eventId=event&&["published","completed"].includes(event.status)?event.id:{in:[]};
+    } else {
+      const ids=await this.events.publicEventIds();
+      where.eventId={in:ids};
+    }
     if (query.category) where.category = slugify(query.category);
     if (query.tag) where.tags = { has: query.tag.toLowerCase() };
     if (query.q) {
@@ -85,14 +94,14 @@ export class ProjectsService {
   }
 
   async findMine(user: AuthUser): Promise<ProjectResponse[]> {
-    const rows = await this.prisma.project.findMany({ where: { ownerId: user.sub }, orderBy: { updatedAt: 'desc' } });
+    const rows = await this.prisma.project.findMany({ where: { ownerId: user.sub, eventId:user.eventId, organizationId:user.organizationId }, orderBy: { updatedAt: 'desc' } });
     return rows.map((p) => toProjectResponse(p));
   }
 
   async reviewQueue(query: ReviewQueueQueryDto, user: AuthUser): Promise<ProjectResponse[]> {
     const where: Prisma.ProjectWhereInput = { status: query.status };
     if (query.eventId) where.eventId = query.eventId;
-    if (!isAdmin(user)) where.organizationId = user.organizationId ?? '__none__';
+    where.eventId=user.eventId; where.organizationId=user.organizationId ?? "__none__";
     const rows = await this.prisma.project.findMany({ where, orderBy: { submittedAt: 'asc' } });
     return rows.map((p) => toProjectResponse(p));
   }
@@ -101,6 +110,10 @@ export class ProjectsService {
     const project = await this.prisma.project.findUnique({ where: { id } });
     // A project that is not visible to this user is reported as "not found" (does not leak drafts).
     if (!project || !canView(user, project)) throw notFound(id);
+    if(project.status===ProjectStatus.Published){
+      const event=await this.events.getEvent(project.eventId);
+      if(!event||!["published","completed"].includes(event.status))throw notFound(id);
+    }
     return toProjectResponse(project);
   }
 
@@ -120,8 +133,8 @@ export class ProjectsService {
       data.category = slugify(dto.category);
       await this.categories.assertCategoryAllowed(project.eventId, data.category);
     }
-    if (dto.githubRepoUrl && !project.webhookSecret) data.webhookSecret = newSecret();
-    const updated = await this.prisma.project.update({ where: { id }, data });
+    if (dto.githubRepoUrl && dto.githubRepoUrl !== project.githubRepoUrl) {data.webhookSecret = newSecret();data.pushCount=0;data.lastCommit={};data.lastActivityAt=null;}
+    const updated = await this.prisma.project.update({ where: { id,status:project.status }, data });
     return toProjectResponse(updated);
   }
 
@@ -130,8 +143,9 @@ export class ProjectsService {
     const project = await this.getOwned(id, user);
     assertTransition(project.status, ProjectStatus.Submitted);
     const event = await this.events.requirePublishedEvent(project.eventId);
+    if(event.organizationId!==user.organizationId) throw new ForbiddenException("EVENT_SCOPE");
     const updated = await this.prisma.project.update({
-      where: { id },
+      where: { id,status:project.status },
       data: {
         status: ProjectStatus.Submitted,
         organizationId: event.organizationId,
@@ -151,7 +165,7 @@ export class ProjectsService {
       throw new ConflictException({ code: 'REVIEW_NOTE_REQUIRED', message: 'Please give the exhibitor a note when rejecting' });
     }
     const updated = await this.prisma.project.update({
-      where: { id },
+      where: { id,status:project.status },
       data: { status: to, reviewNote: dto.note ?? null, reviewedBy: user.sub },
     });
     return toProjectResponse(updated);
@@ -162,21 +176,16 @@ export class ProjectsService {
     const project = await this.getOrThrow(id);
     assertCanManage(user, project);
     assertTransition(project.status, ProjectStatus.Published);
-    const updated = await this.prisma.project.update({
-      where: { id },
-      data: { status: ProjectStatus.Published, publishedAt: new Date() },
-    });
-    const res = toProjectResponse(updated);
-    await this.publisher.publish<ProjectPublishedData>('project.published', {
-      projectId: res.id,
-      eventId: res.eventId,
-      organizationId: res.organizationId,
-      title: res.title,
-      summary: res.summary,
-      category: res.category,
-      tags: res.tags,
-      coverImageUrl: res.coverImageUrl,
-      publishedAt: (res.publishedAt ?? new Date()).toISOString(),
+    await this.events.requirePublishedEvent(project.eventId);
+    const res=await this.prisma.$transaction(async tx=>{
+      const updated=await tx.project.update({where:{id,status:ProjectStatus.Approved},data:{status:ProjectStatus.Published,publishedAt:new Date()}});
+      const res=toProjectResponse(updated);
+      await tx.outbox.create({data:this.publisher.envelope("project.published",{
+        projectId:res.id,eventId:res.eventId,organizationId:res.organizationId!,
+        title:res.title,summary:res.summary,category:res.category,tags:res.tags,
+        coverImageUrl:res.coverImageUrl,publishedAt:res.publishedAt!.toISOString()
+      })});
+      return res;
     });
     return res;
   }
@@ -186,7 +195,7 @@ export class ProjectsService {
     if (project.status !== ProjectStatus.Draft) {
       throw new ConflictException({ code: 'PROJECT_NOT_DRAFT', message: 'Only draft projects can be deleted' });
     }
-    await this.prisma.project.delete({ where: { id } });
+    await this.prisma.project.delete({ where: { id,status:ProjectStatus.Draft } });
   }
 
   /** What the owner pastes into GitHub → Settings → Webhooks → Add webhook. */

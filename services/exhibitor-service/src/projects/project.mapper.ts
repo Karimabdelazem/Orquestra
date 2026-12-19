@@ -1,4 +1,4 @@
-import type { Project } from '../generated/prisma/client';
+import type { Project } from '@orq-db/exhibitor';
 import type { LastCommit } from './project-status';
 
 export interface ProjectResponse {

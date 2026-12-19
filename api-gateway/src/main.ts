@@ -1,3 +1,7 @@
+import {ExhibitionsGateway} from "./exhibitions";
+import {PlanningGateway} from "./planning";
+import { attendanceChanged, attendanceTicket, installAttendanceSocket } from "./attendance-socket";
+import { evaluationChanged, streamEvaluation } from "./evaluation-stream";
 import { IdentityGateway } from "./identity";
 import { accountSnapshot, allowedWorkspaceRoute, resolveAccountOperations, visitStatus } from "./account-operations";
 import { Actor } from "../../packages/shared-contracts/src";
@@ -65,6 +69,8 @@ class Gateway {
     if (req.headers["x-ops-internal"] !== required("INTERNAL_KEY"))
       throw new ForbiddenException("INTERNAL_ONLY");
     io.to(room(req.body)).emit("changed");
+    if (["evaluation.submitted", "awards.published"].includes(req.body.topic)) evaluationChanged(req.body);
+    if (["visitor.checked_in","visitor.checked_out","visitor.zone_entered","visitor.zone_exited","registration.confirmed","registration.cancelled"].includes(req.body.topic)) attendanceChanged(req.body,req.body.visitorId);
     return { ok: true };
   }
   @Get("api/v1/local-session") local(
@@ -85,10 +91,36 @@ class Gateway {
   @All("api/v1/ops-workspace/:orgId/*path")
   async accountRoute(@Req() req:Request,@Res() res:Response){
     const [orgId,...segments]=req.originalUrl.split("?")[0].slice("api/v1/ops-workspace/".length+1).split("/");
-    const path=segments.join("/");
-    if(!(req.method==="GET"&&path==="snapshot")&&!allowedWorkspaceRoute(path,req.method))
+    const eventId=segments[0]==="events"?segments[1]:undefined;
+    const path=(eventId?segments.slice(2):segments).join("/");
+    if(!(req.method==="GET"&&(path==="snapshot"||path==="evaluation-stream"||path==="notifications/wait"))&&!(req.method==="POST"&&path==="attendance-ticket")&&!allowedWorkspaceRoute(path,req.method))
       throw new NotFoundException("UNKNOWN_ROUTE");
-    const session=await resolveAccountOperations(req.headers.authorization||"",orgId);
+    const session=await resolveAccountOperations(req.headers.authorization||"",orgId,eventId);
+    if(path==="attendance-ticket")return res.set("Cache-Control","no-store").json(attendanceTicket(req.headers.authorization||"",session));
+    if(path==="notifications/wait") {
+      // Bind the waiting response to the *current* account and organization.
+      // The Notification service owns the persisted revision.
+      const abort=new AbortController();
+      const close=()=>abort.abort();
+      res.once("close",close);
+      try {
+        const query=new URL(req.originalUrl,"http://localhost").search;
+        const upstream=await fetch("http://127.0.0.1:"+ports.notifications+"/notifications/wait"+query,{
+          headers:{authorization:session.authorization},cache:"no-store",redirect:"error",
+          signal:AbortSignal.any([abort.signal,AbortSignal.timeout(18000)]),
+        });
+        const data=await upstream.json();
+        const next=await resolveAccountOperations(req.headers.authorization||"",orgId,eventId);
+        if(next.actor.sub!==session.actor.sub||next.actor.eventId!==session.actor.eventId)throw new ForbiddenException("ROLE_FORBIDDEN");
+        if(!res.destroyed)res.status(upstream.status).set("Cache-Control","no-store").json(data);
+      } catch(error) {
+        if(abort.signal.aborted)return;
+        if(error instanceof HttpException)throw error;
+        throw new ServiceUnavailableException("SERVICE_UNAVAILABLE");
+      } finally {res.off("close",close);}
+      return;
+    }
+    if(path==="evaluation-stream")return streamEvaluation(req,res,session);
     if(path==="snapshot")return res.set("Cache-Control","no-store").json(await accountSnapshot(session));
     return this.forward(req,res,session.actor,session.authorization,path);
   }
@@ -97,7 +129,7 @@ class Gateway {
     const path = req.originalUrl.slice("/api/v1/".length).split("?")[0];
     const [name] = path.split("/");
     if (
-      !Object.hasOwn(ports, name) ||
+      !Object.hasOwn(ports, name) || name==="events" || name==="schedules" ||
       !/^[-a-zA-Z0-9]+(\/[-a-zA-Z0-9]+)*$/.test(path) ||
       !["GET", "POST", "DELETE", "PATCH"].includes(req.method)
     )
@@ -128,8 +160,10 @@ class Gateway {
         },
       );
       const data = await upstream.text();
-      if (upstream.ok && req.method !== "GET")
+      if (upstream.ok && req.method !== "GET") {
         io.to(room(actor)).emit("changed");
+        if (["judging/assignments", "judging/evaluations", "awards/publish"].includes(path)) evaluationChanged(actor);
+      }
       res
         .status(upstream.status)
         .set({
@@ -145,17 +179,18 @@ class Gateway {
     }
   }
 }
-@Module({ controllers: [IdentityGateway, Gateway] })
+@Module({ controllers: [IdentityGateway, PlanningGateway, ExhibitionsGateway, Gateway] })
 class App {}
 export async function gateway() {
   const app = await NestFactory.create(App, {
-    logger: ["error", "warn"],
+    logger: ["error", "warn"], rawBody:true,
     abortOnError: false,
   });
   const origin = "http://localhost:3000";
   app.enableCors({ origin, allowedHeaders: ["Content-Type", "Authorization"] });
   app.useGlobalFilters(new Errors());
   io = new Server(app.getHttpServer(), { cors: { origin }, serveClient: true });
+  installAttendanceSocket(io,origin);
   io.use((socket, next) => {
     try {
       const a = authenticate(socket.handshake.auth.token);

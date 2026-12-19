@@ -7,21 +7,19 @@ import { CatalogView } from '@/components/exhibitions/catalog-view';
 import { ProjectTile } from '@/components/exhibitions/project-tile';
 import { Badge, Empty, Field, PageTitle, Panel } from '@/components/ui';
 import { apiCall, ApiError } from '@/lib/exhibitions/client';
-import { categoryLabel, EXHIBITOR_API, RECOMMENDATION_API, timeAgo, toServiceEventId } from '@/lib/exhibitions/config';
+import { categoryLabel, EXHIBITOR_API, RECOMMENDATION_API, timeAgo } from '@/lib/exhibitions/config';
 import type { ApiCategory, ApiProject, ForYouResponse, Paginated, ProjectStatus, WebhookSetup } from '@/lib/exhibitions/types';
 import { useLocale } from '@/lib/locale';
 import type { Role } from '@/lib/model';
-import { useDemo } from '@/lib/store';
+
 import '@/components/exhibitions/exhibitions.css';
 
 const TONE: Record<ProjectStatus, string> = { draft: 'neutral', submitted: 'warn', approved: 'positive', rejected: 'danger', published: 'positive' };
 const TOPICS = ['computer-vision', 'accessibility', 'iot', 'energy', 'students', 'payments', 'nlp', 'arabic', 'wearables', 'climate'];
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-export function ExhibitionsLive() {
+export function ExhibitionsLive({role,eventId,scope}:{role:Role;eventId:string;scope:string}) {
   const { t } = useLocale();
-  const { role, eventId: demoEventId } = useDemo();
-  const eventId = toServiceEventId(demoEventId);
   const manage = role === 'Organizer' || role === 'Admin';
   const [catalog, setCatalog] = useState<ApiProject[]>([]);
   const [categories, setCategories] = useState<ApiCategory[]>([]);
@@ -33,8 +31,8 @@ export function ExhibitionsLive() {
     setError('');
     try {
       const [page, cats] = await Promise.all([
-        apiCall<Paginated<ApiProject>>(role, `${EXHIBITOR_API}/projects?eventId=${eventId}&limit=100`, { auth: false }),
-        apiCall<ApiCategory[]>(role, `${EXHIBITOR_API}/categories?eventId=${eventId}`, { auth: false }),
+        apiCall<Paginated<ApiProject>>(scope, `${EXHIBITOR_API}/projects?eventId=${eventId}&limit=100`, { auth: false }),
+        apiCall<ApiCategory[]>(scope, `${EXHIBITOR_API}/categories?eventId=${eventId}`, { auth: false }),
       ]);
       setCatalog(page.data);
       setCategories(cats);
@@ -43,48 +41,56 @@ export function ExhibitionsLive() {
     } finally {
       setLoading(false);
     }
-  }, [role, eventId]);
+  }, [scope, eventId]);
 
   useEffect(() => void loadCatalog(), [loadCatalog]);
 
   return (
     <>
       <PageTitle
-        eyebrow="04 / EXHIBITIONS"
+        eyebrow="EXHIBITIONS"
         title={role === 'Exhibitor' ? 'Projects & submissions' : 'Project showcase'}
         description="Explore innovative projects, manage submissions and discover relevant ideas."
         action={<Badge tone="positive">{t('Live services')}</Badge>}
       />
       {error && <div className="empty" role="alert">{t(error)}</div>}
-      {role === 'Exhibitor' && <ExhibitorPanel role={role} eventId={eventId} categories={categories} />}
-      {manage && <ReviewPanel role={role} eventId={eventId} onPublished={loadCatalog} />}
-      {role === 'Visitor' && <ForYouPanel role={role} eventId={eventId} categories={categories} />}
+      {role === 'Exhibitor' && <ExhibitorPanel scope={scope} eventId={eventId} categories={categories} />}
+      {manage && <CategoryPanel scope={scope} eventId={eventId} onChanged={loadCatalog}/>}
+      {manage && <ReviewPanel scope={scope} eventId={eventId} onPublished={loadCatalog} />}
+      {role === 'Visitor' && <ForYouPanel scope={scope} eventId={eventId} categories={categories} />}
       <Panel title="Published projects" action={<button className="btn outline" onClick={() => void loadCatalog()} aria-busy={loading}><RefreshCw size={16} /> {t('Refresh')}</button>}>
-        {loading ? <p aria-busy="true">{t('Loading…')}</p> : <CatalogView projects={catalog} categories={categories} />}
+        {loading ? <p aria-busy="true">{t('Loading…')}</p> : <CatalogView projects={catalog} categories={categories} onView={role==="Visitor"?id=>{void apiCall(scope,`${RECOMMENDATION_API}/recommendations/interactions`,{method:"POST",body:{projectId:id,type:"view"}}).catch(()=>{});}:undefined}/>}
       </Panel>
     </>
   );
 }
 
+function CategoryPanel({scope,eventId,onChanged}:{scope:string;eventId:string;onChanged:()=>void}){
+ const {t}=useLocale();
+ const [name,setName]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ return <Panel title="Project categories"><form className="form-grid" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{await apiCall(scope,`${EXHIBITOR_API}/categories`,{method:"POST",body:{eventId,name}});setName("");onChanged();}catch(e){setError(message(e));}finally{setBusy(false);}}}><Field label="Category name"><input value={name} onChange={e=>setName(e.target.value)} required maxLength={60}/></Field><div className="actions"><button className="btn primary" disabled={busy} aria-busy={busy}>{t(busy?"Saving…":"Add category")}</button></div>{error&&<p role="alert">{error}</p>}</form></Panel>;
+}
+
 /* ───────────── Exhibitor: my submissions, new project, GitHub webhook ───────────── */
 
-function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: string; categories: ApiCategory[] }) {
+function ExhibitorPanel({ scope, eventId, categories }: { scope: string; eventId: string; categories: ApiCategory[] }) {
   const { t } = useLocale();
   const [mine, setMine] = useState<ApiProject[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [editing,setEditing]=useState<string>();
   const [setupFor, setSetupFor] = useState<string | null>(null);
   const empty = { title: '', summary: '', category: '', description: '', tags: '', githubRepoUrl: '', demoUrl: '' };
   const [form, setForm] = useState(empty);
 
   const load = useCallback(async () => {
     try {
-      setMine(await apiCall<ApiProject[]>(role, `${EXHIBITOR_API}/projects/mine`));
+      setMine(await apiCall<ApiProject[]>(scope, `${EXHIBITOR_API}/projects/mine`));
     } catch (e) {
       setError(message(e));
     }
-  }, [role]);
+  }, [scope]);
   useEffect(() => void load(), [load]);
 
   async function act(id: string, fn: () => Promise<unknown>) {
@@ -103,10 +109,10 @@ function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: st
   async function create(e: React.FormEvent) {
     e.preventDefault();
     await act('new', async () => {
-      const created = await apiCall<ApiProject>(role, `${EXHIBITOR_API}/projects`, {
-        method: 'POST',
+      const created = await apiCall<ApiProject>(scope, `${EXHIBITOR_API}/projects${editing?'/'+editing:''}`, {
+        method: editing?'PATCH':'POST',
         body: {
-          eventId,
+          ...(!editing?{eventId}:{}),
           title: form.title,
           summary: form.summary,
           category: form.category || categories[0]?.slug,
@@ -117,7 +123,7 @@ function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: st
         },
       });
       setForm(empty);
-      setCreating(false);
+      setCreating(false);setEditing(undefined);
       if (created.githubRepoUrl) setSetupFor(created.id);
     });
   }
@@ -129,24 +135,24 @@ function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: st
       <Panel
         title="My submissions"
         description="Draft → submitted → approved → published. Rejected projects can be fixed and resubmitted."
-        action={<button className="btn primary" onClick={() => setCreating(!creating)}><Plus size={18} /> {t('Submit project')}</button>}
+        action={<button className="btn primary" onClick={() => {setEditing(undefined);setForm(empty);setCreating(!creating);}}><Plus size={18} /> {t('Submit project')}</button>}
       >
         {error && <div className="empty" role="alert">{t(error)}</div>}
         {creating && (
           <form className="form-grid" onSubmit={create}>
             <Field label="Project title"><input required maxLength={120} value={form.title} onChange={set('title')} /></Field>
             <Field label="Category">
-              <select required value={form.category} onChange={set('category')}>
+              {categories.length ? <select required value={form.category} onChange={set('category')}>
                 <option value="">{t('Choose…')}</option>
                 {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-              </select>
+              </select> : <input required maxLength={60} value={form.category} onChange={set("category")}/>}
             </Field>
             <Field label="One-line summary"><input required maxLength={200} value={form.summary} onChange={set('summary')} /></Field>
             <Field label="Tags (comma separated)"><input value={form.tags} onChange={set('tags')} placeholder="ai, energy, iot" /></Field>
             <Field label="GitHub repository"><input type="url" pattern="https://github\.com/.+/.+" value={form.githubRepoUrl} onChange={set('githubRepoUrl')} placeholder="https://github.com/team/project" /></Field>
             <Field label="Live demo URL"><input type="url" value={form.demoUrl} onChange={set('demoUrl')} placeholder="https://…" /></Field>
             <Field label="Description"><textarea maxLength={5000} value={form.description} onChange={set('description')} /></Field>
-            <div className="actions"><button className="btn primary" disabled={busy === 'new'}>{t('Save draft')}</button><button type="button" className="btn outline" onClick={() => setCreating(false)}>{t('Cancel')}</button></div>
+            <div className="actions"><button className="btn primary" disabled={busy === 'new'}>{t(busy==='new'?'Saving…':'Save draft')}</button><button type="button" className="btn outline" onClick={() => setCreating(false)}>{t('Cancel')}</button></div>
           </form>
         )}
         {mine.length ? (
@@ -161,10 +167,12 @@ function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: st
                 </div>
                 <div className="actions">
                   {(p.status === 'draft' || p.status === 'rejected') && (
-                    <button className="btn primary" disabled={busy === p.id} onClick={() => act(p.id, () => apiCall(role, `${EXHIBITOR_API}/projects/${p.id}/submit`, { method: 'POST' }))}>
-                      <Send size={16} /> {t('Submit for review')}
+                    <button className="btn primary" disabled={busy === p.id} onClick={() => act(p.id, () => apiCall(scope, `${EXHIBITOR_API}/projects/${p.id}/submit`, { method: 'POST' }))}>
+                      <Send size={16} /> {t(busy===p.id?'Working…':'Submit for review')}
                     </button>
                   )}
+                  {(p.status==="draft"||p.status==="rejected")&&<button className="btn outline" disabled={!!busy} onClick={()=>{setEditing(p.id);setForm({title:p.title,summary:p.summary,category:p.category,description:p.description??"",tags:p.tags.join(", "),githubRepoUrl:p.githubRepoUrl??"",demoUrl:p.demoUrl??""});setCreating(true);}}>{t("Edit")}</button>}
+                  {p.status==="draft"&&<button className="btn outline" disabled={!!busy} onClick={()=>{if(confirm(t("Delete this draft?")))void act(p.id,()=>apiCall(scope,`${EXHIBITOR_API}/projects/${p.id}`,{method:"DELETE"}));}}>{t("Delete")}</button>}
                   {p.githubRepoUrl && <button className="btn outline" onClick={() => setSetupFor(setupFor === p.id ? null : p.id)}>{t('GitHub webhook')}</button>}
                   {p.status === 'published' && <a className="text-link" href={`/projects/${p.id}`}>{t('View public page')} ↗</a>}
                 </div>
@@ -175,19 +183,19 @@ function ExhibitorPanel({ role, eventId, categories }: { role: Role; eventId: st
           <Empty>{t('No projects yet.')}</Empty>
         )}
       </Panel>
-      {setupFor && <WebhookPanel role={role} projectId={setupFor} />}
+      {setupFor && <WebhookPanel scope={scope} projectId={setupFor} />}
     </>
   );
 }
 
-function WebhookPanel({ role, projectId }: { role: Role; projectId: string }) {
+function WebhookPanel({ scope, projectId }: { scope: string; projectId: string }) {
   const { t } = useLocale();
   const [setup, setSetup] = useState<WebhookSetup | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
   useEffect(() => {
-    apiCall<WebhookSetup>(role, `${EXHIBITOR_API}/projects/${projectId}/webhook-setup`).then(setSetup).catch((e) => setError(message(e)));
-  }, [role, projectId]);
+    apiCall<WebhookSetup>(scope, `${EXHIBITOR_API}/projects/${projectId}/webhook-setup`).then(setSetup).catch((e) => setError(message(e)));
+  }, [scope, projectId]);
   const copy = (label: string, value: string) => navigator.clipboard.writeText(value).then(() => { setCopied(label); setTimeout(() => setCopied(''), 1500); });
 
   return (
@@ -212,9 +220,9 @@ function WebhookPanel({ role, projectId }: { role: Role; projectId: string }) {
 
 /* ───────────── Organizer / Admin: review queue ───────────── */
 
-function ReviewPanel({ role, eventId, onPublished }: { role: Role; eventId: string; onPublished: () => void }) {
+function ReviewPanel({ scope, eventId, onPublished }: { scope: string; eventId: string; onPublished: () => void }) {
   const { t } = useLocale();
-  const { notify } = useDemo();
+
   const [queue, setQueue] = useState<ApiProject[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
@@ -223,22 +231,22 @@ function ReviewPanel({ role, eventId, onPublished }: { role: Role; eventId: stri
   const load = useCallback(async () => {
     try {
       const [submitted, approved] = await Promise.all([
-        apiCall<ApiProject[]>(role, `${EXHIBITOR_API}/projects/review-queue?eventId=${eventId}&status=submitted`),
-        apiCall<ApiProject[]>(role, `${EXHIBITOR_API}/projects/review-queue?eventId=${eventId}&status=approved`),
+        apiCall<ApiProject[]>(scope, `${EXHIBITOR_API}/projects/review-queue?eventId=${eventId}&status=submitted`),
+        apiCall<ApiProject[]>(scope, `${EXHIBITOR_API}/projects/review-queue?eventId=${eventId}&status=approved`),
       ]);
       setQueue([...submitted, ...approved]);
     } catch (e) {
       setError(message(e));
     }
-  }, [role, eventId]);
+  }, [scope, eventId]);
   useEffect(() => void load(), [load]);
 
   async function act(p: ApiProject, path: string, body?: object, done?: string) {
     setBusy(p.id);
     setError('');
     try {
-      await apiCall(role, `${EXHIBITOR_API}/projects/${p.id}/${path}`, { method: 'POST', body });
-      if (done) notify(done);
+      await apiCall(scope, `${EXHIBITOR_API}/projects/${p.id}/${path}`, { method: 'POST', body });
+
       await load();
       if (path === 'publish') onPublished();
     } catch (e) {
@@ -271,7 +279,7 @@ function ReviewPanel({ role, eventId, onPublished }: { role: Role; eventId: stri
                     </div>
                   </>
                 ) : (
-                  <button className="btn primary" disabled={busy === p.id} onClick={() => act(p, 'publish', undefined, 'Project published.')}>{t('Publish to catalog')}</button>
+                  <button className="btn primary" disabled={busy === p.id} onClick={() => act(p, 'publish', undefined, 'Project published.')}>{t(busy===p.id?'Publishing…':'Publish to catalog')}</button>
                 )}
               </div>
             </div>
@@ -286,7 +294,7 @@ function ReviewPanel({ role, eventId, onPublished }: { role: Role; eventId: stri
 
 /* ───────────── Visitor: interests + explainable recommendations ───────────── */
 
-function ForYouPanel({ role, eventId, categories }: { role: Role; eventId: string; categories: ApiCategory[] }) {
+function ForYouPanel({ scope, eventId, categories }: { scope: string; eventId: string; categories: ApiCategory[] }) {
   const { t } = useLocale();
   const [data, setData] = useState<ForYouResponse | null>(null);
   const [cats, setCats] = useState<string[]>([]);
@@ -297,7 +305,7 @@ function ForYouPanel({ role, eventId, categories }: { role: Role; eventId: strin
 
   const load = useCallback(async () => {
     try {
-      const res = await apiCall<ForYouResponse>(role, `${RECOMMENDATION_API}/recommendations?eventId=${eventId}&limit=6`);
+      const res = await apiCall<ForYouResponse>(scope, `${RECOMMENDATION_API}/recommendations?eventId=${eventId}&limit=6`);
       setData(res);
       setCats(res.interests.categories);
       setTags(res.interests.tags);
@@ -305,14 +313,14 @@ function ForYouPanel({ role, eventId, categories }: { role: Role; eventId: strin
     } catch (e) {
       setError(message(e));
     }
-  }, [role, eventId]);
+  }, [scope, eventId]);
   useEffect(() => void load(), [load]);
 
   async function save() {
     setBusy(true);
     setError('');
     try {
-      await apiCall(role, `${RECOMMENDATION_API}/recommendations/interests/me`, { method: 'PUT', body: { categories: cats, tags } });
+      await apiCall(scope, `${RECOMMENDATION_API}/recommendations/interests/me`, { method: 'PUT', body: { categories: cats, tags } });
       await load();
     } catch (e) {
       setError(message(e));
@@ -324,7 +332,7 @@ function ForYouPanel({ role, eventId, categories }: { role: Role; eventId: strin
   async function toggleLike(id: string) {
     const next = !liked[id];
     setLiked({ ...liked, [id]: next });
-    await apiCall(role, `${RECOMMENDATION_API}/recommendations/interactions`, { method: 'POST', body: { projectId: id, type: next ? 'like' : 'unlike' } }).catch(() => setLiked({ ...liked, [id]: !next }));
+    await apiCall(scope, `${RECOMMENDATION_API}/recommendations/interactions`, { method: 'POST', body: { projectId: id, type: next ? 'like' : 'unlike' } }).catch(() => setLiked({ ...liked, [id]: !next }));
   }
 
   const toggle = (list: string[], setList: (v: string[]) => void, v: string) => setList(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -348,6 +356,7 @@ function ForYouPanel({ role, eventId, categories }: { role: Role; eventId: strin
                 <ProjectTile
                   key={item.project.id}
                   project={item.project}
+                  onView={()=>{void apiCall(scope,`${RECOMMENDATION_API}/recommendations/interactions`,{method:"POST",body:{projectId:item.project.id,type:"view"}}).catch(()=>{});}}
                   index={i}
                   status={<span className="ex-score">{t('Match')} {item.score}</span>}
                   footer={

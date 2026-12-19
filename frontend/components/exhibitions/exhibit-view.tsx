@@ -18,7 +18,7 @@ export function ExhibitView({ categories, builtAt }: { categories: ApiCategory[]
   return (
     <div className="ex-page">
       <div className="actions">
-        <Link className="btn primary" href="/workspace/exhibitions">{t('Submit project')} <ArrowUpRight size={16} /></Link>
+        <Link className="btn primary" href="/events">{t('Submit project')} <ArrowUpRight size={16} /></Link>
         <Link className="btn outline" href="/projects">{t('Browse the catalog')}</Link>
       </div>
       <section className="stack">

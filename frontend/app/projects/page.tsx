@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Project catalog' };
 export default async function ProjectsPage() {
   const [projects, categories] = await Promise.all([getPublishedProjects({ revalidate: 60 }), getCategories({ revalidate: 60 })]);
   return (
-    <PublicShell eyebrow="DEEP MINDS 2026" title="Project catalog" intro="Published student projects. Filter by category or search.">
+    <PublicShell eyebrow="ORQUESTRA EXHIBITIONS" title="Project catalog" intro="Published student projects. Filter by category or search.">
       <CatalogView projects={projects.data.data} categories={categories.data} unavailable={!projects.ok} />
     </PublicShell>
   );
