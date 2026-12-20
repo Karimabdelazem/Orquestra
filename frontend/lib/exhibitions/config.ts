@@ -1,6 +1,6 @@
 // Where Package 5 lives. In production every call goes through the API Gateway (/api/v1).
 // The two *_URL overrides exist only to test against local services before the gateway is ready.
-const GATEWAY = (process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1').replace(/\/+$/, '');
+const GATEWAY = (typeof window === 'undefined' ? 'http://127.0.0.1:4000/api/v1' : process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:4000/api/v1').replace(/\/+$/, '');
 export const EXHIBITOR_API = GATEWAY;
 export const RECOMMENDATION_API = GATEWAY;
 export const FEATURED_EVENT_ID = process.env.NEXT_PUBLIC_EXHIBITIONS_EVENT_ID || '';

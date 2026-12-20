@@ -47,7 +47,7 @@ export type Snapshot = {
     criteria: { name: string; weight: number }[];
   };
 };
-export const base = "http://127.0.0.1:4000";
+export const base = process.env.NEXT_PUBLIC_ORQ_ORIGIN || "http://127.0.0.1:4000";
 export async function api<T>(
   token: string,
   path: string,

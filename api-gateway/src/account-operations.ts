@@ -11,7 +11,7 @@ const roles:Role[]=["Admin","Organizer","Staff","Judge","Visitor","Exhibitor"];
 const uuid="[a-fA-F0-9-]{36}";
 // Explicit public surface: never forward internal routes or caller-supplied origins.
 const rules:Record<string,RegExp>={
-  GET:new RegExp("^(registrations|checkins|venues(?:/"+uuid+"|/booths/"+uuid+")?|crowd|judging|awards|notifications|analytics)$"),
+  GET:new RegExp("^(registrations|checkins|venues(?:/"+uuid+"|/booths/"+uuid+")?|crowd|judging|awards|notifications|analytics|audit)$"),
   POST:/^(registrations|checkins(?:\/self-exit)?|venues|venues\/booths|crowd\/queue|judging\/assignments|judging\/evaluations|awards\/publish)$/,
   PATCH:new RegExp("^(venues/"+uuid+"|venues/booths/"+uuid+"|notifications/"+uuid+"/read)$"),
   DELETE:new RegExp("^(registrations/"+uuid+"|venues/"+uuid+"|venues/booths/"+uuid+"(?:/assignment)?|crowd/queue)$"),

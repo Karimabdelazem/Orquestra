@@ -1,0 +1,21 @@
+[Unit]
+Description=Orquestra WEB release
+After=network-online.target orquestra-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=orquestra
+Group=orquestra
+WorkingDirectory=/opt/orquestra
+ExecStart=/usr/bin/node --env-file=/etc/orquestra/release.env /opt/orquestra/tools/release.mjs run-web
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -20,6 +20,7 @@ import { VisitorHalls } from "./visitor-halls";
 import { useAttendanceLive } from "./attendance-live";
 import { useNotificationPoll } from "./notification-poll";
 import { useEvaluationStream } from "./evaluation-stream";
+import { AuditHistory } from "./audit-history";
 import { Evaluation } from "./evaluation";
 import { Communication } from "./communication";
 import { Logo } from "@/components/ui";
@@ -314,6 +315,7 @@ export function Operations({organizationId,initialSection,eventId}:{organization
     ...(role !== "Judge"
       ? [["judging", tr("Judging & results", "التحكيم والنتائج")]]
       : []),
+    ...(real&&eventId&&admin?[[ "audit",tr("Audit history","سجل العمليات")]]:[]),
     ["inbox", tr("Inbox", "الإشعارات")],
   ];
   return (
@@ -475,6 +477,7 @@ export function Operations({organizationId,initialSection,eventId}:{organization
                     clearFeedback={() => setResult("")}
                   />
                 ))}
+                {tab==="audit"&&admin&&organizationId&&eventId&&<AuditHistory organizationId={organizationId} eventId={eventId}/>}
                 {showAwards && (
                   <Evaluation
                     data={data}

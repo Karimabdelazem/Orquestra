@@ -1,0 +1,106 @@
+# Replace orquestra.example.com with the actual public domain.
+# Merge this site block into any existing Caddy configuration; do not overwrite unrelated sites.
+orquestra.example.com {
+  route {
+    handle /health/gateway {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4000
+    }
+    handle /health/auth {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4001
+    }
+    handle /health/organizations {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4002
+    }
+    handle /health/event {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4003
+    }
+    handle /health/scheduling {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4004
+    }
+    handle /health/registration {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4005
+    }
+    handle /health/checkin {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4006
+    }
+    handle /health/venue {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4007
+    }
+    handle /health/crowd {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4008
+    }
+    handle /health/exhibitor {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4009
+    }
+    handle /health/recommendation {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4010
+    }
+    handle /health/judging {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4011
+    }
+    handle /health/awards {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4012
+    }
+    handle /health/notification {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4013
+    }
+    handle /health/analytics {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4014
+    }
+    handle /health/audit {
+      rewrite * /health
+      reverse_proxy 127.0.0.1:4015
+    }
+    # Socket.IO same-origin client and WebSocket connections.
+    handle /socket.io/* {
+      reverse_proxy 127.0.0.1:4000
+    }
+    @publicRead {
+      method GET
+      path /api/v1/projects /api/v1/projects/* /api/v1/categories /api/v1/recommendations/trending /api/v1/recommendations/similar/*
+    }
+    handle @publicRead {
+      reverse_proxy 127.0.0.1:4000
+    }
+    @webhook {
+      method POST
+      path_regexp push ^/api/v1/projects/[a-fA-F0-9-]{36}/github-webhook$
+    }
+    handle @webhook {
+      reverse_proxy 127.0.0.1:4000
+    }
+    handle /api/v1/* {
+      respond "Not found" 404
+    }
+    handle /api/operations-session {
+      respond "Not found" 404
+    }
+    handle /api/revalidate {
+      respond "Not found" 404
+    }
+    handle /operations {
+      redir /events 302
+    }
+    handle /workspace* {
+      redir /dashboard 302
+    }
+    handle {
+      reverse_proxy 127.0.0.1:3000
+    }
+  }
+}

@@ -11,6 +11,7 @@ export const ports = {
   awards: 4012,
   notifications: 4013,
   analytics: 4014,
+  audit: 4015,
 } as const;
 export type Route = keyof typeof ports;
 export type Role =
@@ -43,6 +44,7 @@ export const producers = {
 } as const;
 export type Topic = keyof typeof producers;
 export const subscriptions: Partial<Record<Route, Topic[]>> = {
+  audit: Object.keys(producers) as Topic[],
   recommendations: ["project.published","event.published","event.updated","event.cancelled"],
   registrations: ["visitor.checked_out"],
   crowd: [

@@ -8,7 +8,7 @@ const uuid = "[a-fA-F0-9-]{36}";
 const ops="ops-workspace/"+uuid+"/(?:events/"+uuid+"/)?";
 const planning=new RegExp("^planning/"+uuid+"/([a-zA-Z0-9-]+(?:/[a-zA-Z0-9-]+)*)$");
 const operations:Record<string,RegExp>={
-  GET:new RegExp("^"+ops+"(?:snapshot|evaluation-stream|registrations|checkins|venues(?:/"+uuid+"|/booths/"+uuid+")?|crowd|judging|awards|notifications(?:/wait)?|analytics)$"),
+  GET:new RegExp("^"+ops+"(?:snapshot|evaluation-stream|registrations|checkins|venues(?:/"+uuid+"|/booths/"+uuid+")?|crowd|judging|awards|notifications(?:/wait)?|analytics|audit)$"),
   POST:new RegExp("^"+ops+"(?:attendance-ticket|registrations|checkins(?:/self-exit)?|venues|venues/booths|crowd/queue|judging/assignments|judging/evaluations|awards/publish)$"),
   PATCH:new RegExp("^"+ops+"(?:venues/"+uuid+"|venues/booths/"+uuid+"|notifications/"+uuid+"/read)$"),
   DELETE:new RegExp("^"+ops+"(?:registrations/"+uuid+"|venues/"+uuid+"|venues/booths/"+uuid+"(?:/assignment)?|crowd/queue)$"),
@@ -24,7 +24,7 @@ function json(data:unknown,status=200) {
   return NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
 }
 function cookies(response:NextResponse,req:NextRequest,tokens?:Tokens) {
-  const options={httpOnly:true,sameSite:"strict" as const,secure:req.nextUrl.protocol==="https:",path:"/api/identity"};
+  const options={httpOnly:true,sameSite:"strict" as const,secure:process.env.ORQ_RELEASE==="1"||req.nextUrl.protocol==="https:",path:"/api/identity"};
   response.cookies.set(access,tokens?.accessToken||"",{...options,path:"/",maxAge:tokens?Math.min(tokens.expiresIn,900):0});
   response.cookies.set(legacyAccess,"",{...options,maxAge:0});
   response.cookies.set(refresh,tokens?.refreshToken||"",{...options,maxAge:tokens?604800:0});
@@ -54,7 +54,7 @@ async function handle(req:NextRequest,{params}:Context) {
   const exhibition=new RegExp("^exhibitions/"+uuid+"/"+uuid+"/[a-zA-Z0-9-]+(?:/[a-zA-Z0-9-]+)*$").test(path);
   if(!allowed[method]?.test(path)&&!operations[method]?.test(path)&&!plan&&!exhibition)return json({message:"UNKNOWN_ROUTE"},404);
   let upstreamPath=path;
-  if((plan||exhibition)&&req.nextUrl.search)upstreamPath+=req.nextUrl.search;
+  if((plan||exhibition||path.endsWith("/audit"))&&req.nextUrl.search)upstreamPath+=req.nextUrl.search;
   if(polling){
     const query=req.nextUrl.searchParams;
     if([...query.keys()].some(key=>key!=="cursor")||query.getAll("cursor").length>1)return json({message:"INVALID_INPUT"},400);
@@ -70,7 +70,7 @@ async function handle(req:NextRequest,{params}:Context) {
     // Next rewrites the hostname to its binding address in some dev setups.
     const host=req.headers.get("host");
     const expected=req.nextUrl.protocol+"//"+host;
-    if(!origin || (origin!==req.nextUrl.origin && origin!==expected))return json({message:"ORIGIN_FORBIDDEN"},403);
+    if(!origin || (process.env.ORQ_RELEASE==="1" ? origin!==process.env.ORQ_PUBLIC_ORIGIN : origin!==req.nextUrl.origin && origin!==expected))return json({message:"ORIGIN_FORBIDDEN"},403);
   }
   try {
     const body=(method==="POST" || method==="PATCH" || method==="PUT") && path!=="auth/logout" ? await req.json().catch(()=>null):undefined;

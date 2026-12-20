@@ -19,7 +19,8 @@
     "services/event-service",
     "services/scheduling-service",
     "services/exhibitor-service",
-    "services/recommendation-service"
+    "services/recommendation-service",
+    "services/audit-service"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

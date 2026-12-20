@@ -30,6 +30,7 @@ export async function startService<T extends { $connect: () => Promise<void> }>(
   options: {
     flush?: (db: T, bus: Bus) => Promise<void>;
     consume?: (db: T) => Handler;
+    invalidateOnConsume?: boolean;
   },
   connect: ConnectBus = rabbit,
 ) {
@@ -76,7 +77,7 @@ export async function startService<T extends { $connect: () => Promise<void> }>(
           handle
             ? async (m) => {
                 await handle(m);
-                await invalidate(m.data, m.type);
+                if (options.invalidateOnConsume !== false) await invalidate(m.data, m.type);
               }
             : undefined,
         )

@@ -14,7 +14,7 @@ const admin = new pg.Client({
 });
 if (mode === "migrate") await admin.connect();
 try {
-  for (const name of mode==="generate"?[...services,"event","scheduling","exhibitor","recommendation"]:services) {
+  for (const name of mode==="generate"?[...services,"event","scheduling","exhibitor","recommendation","audit"]:services) {
     const schema = "services/" + name + "-service/prisma/schema.prisma";
     if (mode === "migrate") {
       const url = new URL(process.env[name.toUpperCase() + "_URL"]);

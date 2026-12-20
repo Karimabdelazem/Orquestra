@@ -30,6 +30,7 @@ async function readDemoKey(): Promise<string | null> {
 }
 
 export async function GET(req: Request) {
+  if(process.env.ORQ_RELEASE==="1")return NextResponse.json({code:"NOT_FOUND"},{status:404});
   const host = new URL(req.url).hostname;
   if (host !== "localhost" && host !== "127.0.0.1") {
     return NextResponse.json({ code: "NOT_FOUND", message: "Not available" }, { status: 404 });

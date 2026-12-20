@@ -78,6 +78,7 @@ class Gateway {
     @Res() res: Response,
   ) {
     if (
+      process.env.ORQ_RELEASE==="1" ||
       !process.env.ORQ_DEMO_KEY ||
       !process.env.ORQ_DEMO_DATA ||
       req.headers.origin !== "http://localhost:3000" ||
@@ -95,6 +96,8 @@ class Gateway {
     const path=(eventId?segments.slice(2):segments).join("/");
     if(!(req.method==="GET"&&(path==="snapshot"||path==="evaluation-stream"||path==="notifications/wait"))&&!(req.method==="POST"&&path==="attendance-ticket")&&!allowedWorkspaceRoute(path,req.method))
       throw new NotFoundException("UNKNOWN_ROUTE");
+    if(process.env.ORQ_RELEASE==="1"&&!eventId)throw new NotFoundException("EVENT_REQUIRED");
+    if(path==="audit"&&(!eventId||process.env.ORQ_AUDIT!=="1"))throw new NotFoundException("UNKNOWN_ROUTE");
     const session=await resolveAccountOperations(req.headers.authorization||"",orgId,eventId);
     if(path==="attendance-ticket")return res.set("Cache-Control","no-store").json(attendanceTicket(req.headers.authorization||"",session));
     if(path==="notifications/wait") {
@@ -129,7 +132,7 @@ class Gateway {
     const path = req.originalUrl.slice("/api/v1/".length).split("?")[0];
     const [name] = path.split("/");
     if (
-      !Object.hasOwn(ports, name) || name==="events" || name==="schedules" ||
+      !Object.hasOwn(ports, name) || name==="events" || name==="schedules" || name==="audit" ||
       !/^[-a-zA-Z0-9]+(\/[-a-zA-Z0-9]+)*$/.test(path) ||
       !["GET", "POST", "DELETE", "PATCH"].includes(req.method)
     )
@@ -186,7 +189,7 @@ export async function gateway() {
     logger: ["error", "warn"], rawBody:true,
     abortOnError: false,
   });
-  const origin = "http://localhost:3000";
+  const origin = process.env.ORQ_PUBLIC_ORIGIN || "http://localhost:3000";
   app.enableCors({ origin, allowedHeaders: ["Content-Type", "Authorization"] });
   app.useGlobalFilters(new Errors());
   io = new Server(app.getHttpServer(), { cors: { origin }, serveClient: true });

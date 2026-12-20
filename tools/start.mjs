@@ -37,7 +37,7 @@ async function start() {
       token: issue(scope, role, sub),
     })),
   });
-  const activeServices = [...services,...(process.env.ORQ_PLANNING==="1"?["event","scheduling"]:[]),...(process.env.ORQ_EXHIBITIONS==="1"?["exhibitor","recommendation"]:[])];
+  const activeServices = [...services,...(process.env.ORQ_PLANNING==="1"?["event","scheduling"]:[]),...(process.env.ORQ_EXHIBITIONS==="1"?["exhibitor","recommendation"]:[]),...(process.env.ORQ_AUDIT==="1"?["audit"]:[])];
   const paths = [
     "api-gateway",
     ...activeServices.map((n) => "services/" + n + "-service"),
@@ -76,7 +76,7 @@ async function start() {
     }
   const { ports } =
     await import("../dist/packages/shared-contracts/src/index.js");
-  for (const port of [4000, ...Object.entries(ports).filter(([name])=>(process.env.ORQ_PLANNING==="1"||!["events","schedules"].includes(name))&&(process.env.ORQ_EXHIBITIONS==="1"||!["exhibitors","recommendations"].includes(name))).map(([,port])=>port)]) {
+  for (const port of [4000, ...Object.entries(ports).filter(([name])=>(process.env.ORQ_PLANNING==="1"||!["events","schedules"].includes(name))&&(process.env.ORQ_EXHIBITIONS==="1"||!["exhibitors","recommendations"].includes(name))&&(process.env.ORQ_AUDIT==="1"||name!=="audit")).map(([,port])=>port)]) {
     let ok = false;
     for (let i = 0; i < 60; i++) {
       try {
